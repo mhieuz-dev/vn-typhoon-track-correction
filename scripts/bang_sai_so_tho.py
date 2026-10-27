@@ -12,7 +12,7 @@ from stormtrack.tracker import track
 ROOT = Path(__file__).resolve().parents[1]
 NEN = ROOT / "du_lieu" / "nen"
 OUT = ROOT / "ket_qua"
-PERIODS = {"2021-2023": range(2021, 2024), "2024-2026": range(2024, 2027)}
+PERIODS = {"2021-2023": range(2021, 2024), "2024-2025": range(2024, 2026), "2026": range(2026, 2027)}
 
 
 def all_tracks(inits):
