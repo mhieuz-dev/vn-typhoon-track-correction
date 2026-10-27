@@ -1,0 +1,50 @@
+"""Bám tâm trên mọi dự báo nền đã tải và lập bảng sai số quỹ đạo thô (RQ1)."""
+from pathlib import Path
+
+import pandas as pd
+import xarray as xr
+
+from stormtrack.errors import homogeneous, match_errors, summary
+from stormtrack.fetch import MODELS
+from stormtrack.ibtracs import init_times, load_storms
+from stormtrack.tracker import track
+
+ROOT = Path(__file__).resolve().parents[1]
+NEN = ROOT / "du_lieu" / "nen"
+OUT = ROOT / "ket_qua"
+PERIODS = {"2021-2023": range(2021, 2024), "2024-2026": range(2024, 2027)}
+
+
+def all_tracks(inits):
+    rows = []
+    for model in MODELS:
+        for t0, g in inits.groupby("t0"):
+            f = NEN / model / f"{t0:%Y%m%d%H}.nc"
+            if not f.exists():
+                continue
+            with xr.open_dataset(f) as ds:
+                msl = ds.msl.load()
+            for r in g.itertuples():
+                tr = track(msl, r.lat0, r.lon0)
+                rows.append(tr.assign(model=model, sid=r.sid, t0=t0))
+    return pd.concat(rows, ignore_index=True)
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    storms = load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027))
+    tracks = all_tracks(init_times(storms))
+    tracks.to_csv(OUT / "quy_dao_nen.csv", index=False)
+    errs = homogeneous(match_errors(tracks, storms))
+    errs.to_csv(OUT / "sai_so_tho_chi_tiet.csv", index=False)
+    for period, years in PERIODS.items():
+        e = errs[errs.t0.dt.year.isin(list(years))]
+        for tap, sub in {"wnp": e, "scs": e[e.in_scs], "vn": e[e.near_vn]}.items():
+            s = summary(sub)
+            s.to_csv(OUT / f"sai_so_tho_{tap}_{period}.csv", index=False)
+            print(f"\n== {tap} {period} ==")
+            print(s.pivot(index="lead_h", columns="model", values="mean_km").round(1).to_string())
+
+
+if __name__ == "__main__":
+    main()

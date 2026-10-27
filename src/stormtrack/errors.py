@@ -1,0 +1,40 @@
+"""Ghép quỹ đạo dự báo với best track và tổng hợp sai số."""
+import numpy as np
+import pandas as pd
+
+from stormtrack.geo import along_cross_km, great_circle_km
+from stormtrack.regions import in_scs, near_vn
+
+
+def match_errors(tracks, storms):
+    """Sai số tại đúng mốc t0 + lead_h; mốc không có trong best track thì bỏ (không ngoại suy)."""
+    tr = tracks.dropna(subset=["lat", "lon"]).copy()
+    tr["time"] = tr.t0 + pd.to_timedelta(tr.lead_h, unit="h")
+    bt = storms[["sid", "time", "lat", "lon"]]
+    prev = bt.assign(time=bt.time + pd.Timedelta(hours=6))
+    m = tr.merge(bt, on=["sid", "time"], suffixes=("", "_obs"))
+    m = m.merge(prev, on=["sid", "time"], how="left", suffixes=("", "_prev"))
+    m["err_km"] = great_circle_km(m.lat, m.lon, m.lat_obs, m.lon_obs)
+    m["along_km"], m["cross_km"] = along_cross_km(m.lat_prev, m.lon_prev, m.lat_obs, m.lon_obs, m.lat, m.lon)
+    m["in_scs"] = in_scs(m.lat_obs, m.lon_obs)
+    m["near_vn"] = near_vn(m.lat_obs, m.lon_obs)
+    return m[["model", "sid", "t0", "lead_h", "err_km", "along_km", "cross_km", "in_scs", "near_vn"]]
+
+
+def homogeneous(errs):
+    """Giữ (sid, t0, lead_h) có đủ mọi mô hình."""
+    n_models = errs.model.nunique()
+    full = errs.groupby(["sid", "t0", "lead_h"]).model.transform("nunique") == n_models
+    return errs[full]
+
+
+def summary(errs, by=("model", "lead_h"), n_boot=1000, seed=0):
+    """Trung bình sai số km và khoảng tin cậy 95% bootstrap theo cơn bão."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for key, g in errs.groupby(list(by)):
+        per = g.groupby("sid").err_km.agg(["sum", "count"])
+        idx = rng.integers(0, len(per), size=(n_boot, len(per)))
+        boot = per["sum"].values[idx].sum(1) / per["count"].values[idx].sum(1)
+        rows.append((*key, len(g), g.err_km.mean(), *np.percentile(boot, [2.5, 97.5])))
+    return pd.DataFrame(rows, columns=[*by, "n", "mean_km", "ci_lo", "ci_hi"])
