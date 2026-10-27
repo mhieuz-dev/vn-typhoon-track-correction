@@ -31,9 +31,13 @@ def fetch_crop(model, t0, out_dir, box=(0, 50, 95, 180), variables=("msl",), n_s
         return None
     lat0, lat1, lon0, lon1 = box
     names = [VARNAMES[model][v] for v in variables]
-    crop = ds[names].isel(time=slice(0, n_steps)).sel(
-        latitude=slice(lat1, lat0), longitude=slice(lon0, lon1)).load()
+    with ds:
+        crop = ds[names].isel(time=slice(0, n_steps)).sortby("latitude", ascending=False).sel(
+            latitude=slice(lat1, lat0), longitude=slice(lon0, lon1)).load()
     crop = crop.astype("float32")
+    # file hỏng mà ghi "ok" thì lần chạy lại sẽ bỏ qua nó mãi, nên chặn trước khi ghi
+    if crop[names[0]].size == 0 or ("msl" in variables and not float(crop[VARNAMES[model]["msl"]].median()) > 9e4):
+        raise ValueError(f"crop sai cho {model} {t0}: rỗng hoặc msl không theo Pa")
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     crop.to_netcdf(tmp, engine="h5netcdf",

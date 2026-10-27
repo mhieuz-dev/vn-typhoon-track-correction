@@ -21,10 +21,10 @@ def match_errors(tracks, storms):
     return m[["model", "sid", "t0", "lead_h", "err_km", "along_km", "cross_km", "in_scs", "near_vn"]]
 
 
-def homogeneous(errs):
-    """Giữ (sid, t0, lead_h) có đủ mọi mô hình."""
-    n_models = errs.model.nunique()
-    full = errs.groupby(["sid", "t0", "lead_h"]).model.transform("nunique") == n_models
+def homogeneous(errs, models):
+    """Giữ (sid, t0, lead_h) có đủ mọi mô hình trong models; mô hình vắng mặt làm tập rỗng."""
+    errs = errs[errs.model.isin(models)]
+    full = errs.groupby(["sid", "t0", "lead_h"]).model.transform("nunique") == len(set(models))
     return errs[full]
 
 

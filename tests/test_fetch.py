@@ -57,3 +57,16 @@ def test_fetch_real_yagi(tmp_path, model):
     out = fetch.fetch_crop(model, T0, tmp_path)
     ds = xr.open_dataset(out)
     assert float(ds.msl.isel(time=0).min()) < 99000
+
+
+def test_fetch_handles_ascending_latitude(tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "_open_remote", lambda url: _fake_global().sortby("latitude"))
+    ds = xr.open_dataset(fetch.fetch_crop("PANG_v100", T0, tmp_path))
+    assert ds.sizes["latitude"] == 201 and float(ds.latitude[0]) == 50
+
+
+def test_fetch_rejects_hpa_units(tmp_path, monkeypatch):
+    monkeypatch.setattr(fetch, "_open_remote", lambda url: _fake_global() / 100)
+    with pytest.raises(ValueError):
+        fetch.fetch_crop("PANG_v100", T0, tmp_path)
+    assert not (tmp_path / "PANG_v100" / "2024090400.nc").exists()

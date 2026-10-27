@@ -24,6 +24,9 @@ def all_tracks(inits):
                 continue
             with xr.open_dataset(f) as ds:
                 msl = ds.msl.load()
+            # tracker coi bước thứ k là hạn 6k giờ; file lệch mốc thì sai số sai toàn bộ
+            assert pd.Timestamp(msl.time.values[0]) == t0, f"{f} không bắt đầu ở {t0}"
+            assert (pd.Series(msl.time.values).diff().dropna() == pd.Timedelta(hours=6)).all(), f
             for r in g.itertuples():
                 tr = track(msl, r.lat0, r.lon0)
                 rows.append(tr.assign(model=model, sid=r.sid, t0=t0))
@@ -35,7 +38,7 @@ def main():
     storms = load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027))
     tracks = all_tracks(init_times(storms))
     tracks.to_csv(OUT / "quy_dao_nen.csv", index=False)
-    errs = homogeneous(match_errors(tracks, storms))
+    errs = homogeneous(match_errors(tracks, storms), MODELS)
     errs.to_csv(OUT / "sai_so_tho_chi_tiet.csv", index=False)
     for period, years in PERIODS.items():
         e = errs[errs.t0.dt.year.isin(list(years))]

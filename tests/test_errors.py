@@ -34,7 +34,7 @@ def test_lead_beyond_best_track_dropped():
 def test_homogeneous_drops_missing_model():
     e = pd.concat([match_errors(_tracks("A", 0), _storms()),
                    match_errors(_tracks("B", 0.5).query("lead_h < 24"), _storms())])
-    h = homogeneous(e)
+    h = homogeneous(e, models=("A", "B"))
     assert 24 not in set(h.lead_h) and set(h.model) == {"A", "B"}
 
 
@@ -44,3 +44,8 @@ def test_bootstrap_by_storm():
     s = summary(e).iloc[0]
     assert s.n == 20 and s.mean_km == pytest.approx(200)
     assert 100 <= s.ci_lo <= s.ci_hi <= 300
+
+
+def test_homogeneous_requires_expected_models():
+    e = pd.concat([match_errors(_tracks("A", 0), _storms()), match_errors(_tracks("B", 0.5), _storms())])
+    assert homogeneous(e, models=("A", "B", "C")).empty
