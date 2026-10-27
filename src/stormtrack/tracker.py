@@ -7,6 +7,7 @@ from stormtrack.geo import great_circle_km
 SEARCH_KM = 500.0   # bán kính tìm quanh điểm dự đoán và bán kính phải là cực tiểu
 ENV_KM = 1000.0     # bán kính lấy trung bình môi trường
 MIN_DEPTH_PA = 200.0
+EDGE_CELLS = 2
 
 
 def _find_center(p, lat, lon, glat, glon, lat_g, lon_g):
@@ -17,6 +18,8 @@ def _find_center(p, lat, lon, glat, glon, lat_g, lon_g):
     neigh = np.stack([pad[1 + di:pad.shape[0] - 1 + di, 1 + dj:pad.shape[1] - 1 + dj]
                       for di in (-1, 0, 1) for dj in (-1, 0, 1)])
     cand = near & (p <= neigh.min(axis=0))
+    # mép khung cắt: áp suất có thể còn giảm ra ngoài khung, không phải tâm thật
+    cand[:EDGE_CELLS], cand[-EDGE_CELLS:], cand[:, :EDGE_CELLS], cand[:, -EDGE_CELLS:] = False, False, False, False
     best, best_d = None, np.inf
     for i, j in zip(*np.nonzero(cand)):
         d = great_circle_km(glat, glon, lat[i], lon[j])

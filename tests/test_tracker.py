@@ -48,3 +48,22 @@ def test_track_rejects_shallow_low():
 def test_track_pmin_in_hpa():
     tr = track(_field([[(15, 120, 30)]] * 21), 15, 120)
     assert abs(tr.pmin_hpa.iloc[0] - 980) < 0.5
+
+
+def test_track_stops_when_low_leaves_north_edge():
+    steps = [[(40 + i, 140, 30)] for i in range(21)]
+    tr = track(_field(steps), 40, 140)
+    ok = tr.lat.notna()
+    assert ok.iloc[0] and not ok.iloc[-1]
+    first_nan = int((~ok).values.argmax())
+    assert not ok.iloc[first_nan:].any()
+    err = great_circle_km(tr.lat[ok], tr.lon[ok], 40 + np.arange(21)[ok.values], 140)
+    assert np.all(err < 30)
+
+
+def test_track_stops_when_low_crosses_180():
+    steps = [[(20, 170 + 1.5 * i, 30)] for i in range(21)]
+    tr = track(_field(steps), 20, 170)
+    ok = tr.lat.notna()
+    err = great_circle_km(tr.lat[ok], tr.lon[ok], 20, 170 + 1.5 * np.arange(21)[ok.values])
+    assert np.all(err < 30) and not ok.iloc[-1]
