@@ -1,0 +1,50 @@
+import numpy as np
+import xarray as xr
+
+from stormtrack.geo import great_circle_km
+from stormtrack.tracker import track
+
+LAT = np.arange(50, -0.25, -0.25)
+LON = np.arange(95, 180.25, 0.25)
+GLAT, GLON = np.meshgrid(LAT, LON, indexing="ij")
+
+
+def _low(lat, lon, depth_hpa, radius_deg=2.0):
+    return -depth_hpa * 100 * np.exp(-((GLAT - lat) ** 2 + (GLON - lon) ** 2) / (2 * radius_deg**2))
+
+
+def _field(lows_per_step):
+    data = np.stack([101000 + sum((_low(*l) for l in lows), np.zeros_like(GLAT)) for lows in lows_per_step])
+    return xr.DataArray(data.astype("float32"), dims=("time", "latitude", "longitude"),
+                        coords={"time": np.arange(len(lows_per_step)), "latitude": LAT, "longitude": LON})
+
+
+def test_track_moving_low():
+    steps = [[(15, 120 - 0.5 * i, 30)] for i in range(21)]
+    tr = track(_field(steps), 15.2, 119.8)
+    assert list(tr.lead_h) == list(range(0, 121, 6))
+    err = great_circle_km(tr.lat, tr.lon, 15, 120 - 0.5 * np.arange(21))
+    assert np.all(err < 30)
+
+
+def test_track_picks_nearest_low():
+    steps = [[(15, 115, 40), (25, 135, 30)]] * 21
+    tr = track(_field(steps), 24.5, 134.5)
+    assert abs(tr.lat.iloc[0] - 25) < 0.3 and abs(tr.lon.iloc[-1] - 135) < 0.3
+
+
+def test_track_stops_when_low_fills():
+    steps = [[(15, 120, 30)]] * 9 + [[]] * 12
+    tr = track(_field(steps), 15, 120)
+    assert tr.lat.iloc[:9].notna().all()
+    assert tr.lat.iloc[9:].isna().all()
+
+
+def test_track_rejects_shallow_low():
+    tr = track(_field([[(15, 120, 1)]] * 21), 15, 120)
+    assert tr.lat.isna().all()
+
+
+def test_track_pmin_in_hpa():
+    tr = track(_field([[(15, 120, 30)]] * 21), 15, 120)
+    assert abs(tr.pmin_hpa.iloc[0] - 980) < 0.5
