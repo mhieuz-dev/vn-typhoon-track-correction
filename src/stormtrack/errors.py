@@ -86,3 +86,10 @@ def holm(p):
     adj = np.minimum(1.0, np.maximum.accumulate(q.values * (m - np.arange(m))))
     return pd.Series(adj, index=q.index).reindex(p.index)
 
+
+def coverage(tracks, storms):
+    """Số ca có best track tại t0 + lead (n_co_obs) và số ca tracker còn bám (n_bam), theo mô hình và hạn."""
+    tr = tracks.assign(time=tracks.t0 + pd.to_timedelta(tracks.lead_h, unit="h"))
+    m = tr.merge(storms[["sid", "time"]], on=["sid", "time"])
+    return (m.assign(bam=m.lat.notna()).groupby(["model", "lead_h"])
+            .agg(n_co_obs=("bam", "size"), n_bam=("bam", "sum")).reset_index())

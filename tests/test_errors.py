@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stormtrack.errors import holm, homogeneous, match_errors, paired_diff, summary
+from stormtrack.errors import coverage, holm, homogeneous, match_errors, paired_diff, summary
 
 T0 = pd.Timestamp("2024-09-04 00:00")
 
@@ -89,6 +89,15 @@ def test_holm_adjusts_and_keeps_nan():
     p = holm(pd.Series([0.01, 0.04, np.nan, 0.03]))
     assert p.iloc[0] == pytest.approx(0.03) and p.iloc[1] == pytest.approx(0.06)
     assert p.iloc[3] == pytest.approx(0.06) and np.isnan(p.iloc[2])
+
+
+def test_coverage_counts_lost_tracks():
+    # mẫu đồng nhất bỏ đúng các ca mô hình mất dấu bão nên phải báo tỉ lệ còn bám theo hạn
+    tr = _tracks("A", 0.0)
+    tr.loc[tr.lead_h >= 18, ["lat", "lon"]] = np.nan
+    c = coverage(tr, _storms()).set_index("lead_h")
+    assert c.loc[12, "n_co_obs"] == 1 and c.loc[12, "n_bam"] == 1
+    assert c.loc[24, "n_co_obs"] == 1 and c.loc[24, "n_bam"] == 0
 
 
 def test_paired_diff_uses_only_common_cases():

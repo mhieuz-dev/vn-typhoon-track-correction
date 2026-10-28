@@ -1,11 +1,12 @@
 """Bám tâm trên mọi dự báo nền đã tải và lập bảng sai số quỹ đạo thô (RQ1)."""
+import argparse
 from pathlib import Path
 
-import pandas as pd
 import numpy as np
+import pandas as pd
 import xarray as xr
 
-from stormtrack.errors import homogeneous, match_errors, summary
+from stormtrack.errors import coverage, homogeneous, match_errors, summary
 from stormtrack.fetch import MODELS
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.tracker import track
@@ -36,10 +37,20 @@ def all_tracks(inits):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--chi-bang", action="store_true",
+                    help="không bám tâm lại, lập bảng từ ket_qua/quy_dao_nen.csv đã có (khi dữ liệu nền không ở máy)")
+    args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
     storms = load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027))
-    tracks = all_tracks(init_times(storms))
-    tracks.to_csv(OUT / "quy_dao_nen.csv", index=False)
+    if args.chi_bang:
+        tracks = pd.read_csv(OUT / "quy_dao_nen.csv", parse_dates=["t0"])
+    else:
+        tracks = all_tracks(init_times(storms))
+        tracks.to_csv(OUT / "quy_dao_nen.csv", index=False)
+    # mẫu đồng nhất bỏ các ca có mô hình mất dấu bão, nên báo kèm tỉ lệ còn bám theo hạn
+    cov = coverage(tracks, storms)
+    cov.assign(ty_le=np.round(cov.n_bam / cov.n_co_obs, 3)).to_csv(OUT / "ty_le_bam.csv", index=False)
     errs = homogeneous(match_errors(tracks, storms), MODELS)
     errs.to_csv(OUT / "sai_so_tho_chi_tiet.csv", index=False)
     for period, years in PERIODS.items():
