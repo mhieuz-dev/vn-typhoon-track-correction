@@ -78,3 +78,12 @@ def test_paired_diff_resamples_storms_not_cases():
     d = paired_diff(_pairs([100.0, 200.0] * 10, [150.0, 150.0] * 10, sids), "A", "B").iloc[0]
     assert d.diff_km == pytest.approx(0)
     assert d.ci_lo < 0 < d.ci_hi and d.p > 0.5
+
+
+def test_summary_of_signed_bias_skips_missing():
+    # lệch dọc quỹ đạo có dấu; NaN khi best track đứng yên (không xác định được hướng)
+    e = pd.DataFrame({"model": "A", "sid": ["S1", "S2", "S3"] * 4, "t0": T0, "lead_h": 24,
+                      "along_km": [-40.0, -60.0, np.nan] * 4})
+    s = summary(e, value="along_km").iloc[0]
+    assert s.n == 8 and s.mean_km == pytest.approx(-50)
+    assert -60 <= s.ci_lo <= s.ci_hi <= -40

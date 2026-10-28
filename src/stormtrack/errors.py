@@ -28,15 +28,15 @@ def homogeneous(errs, models):
     return errs[full]
 
 
-def summary(errs, by=("model", "lead_h"), n_boot=1000, seed=0):
-    """Trung bình sai số km và khoảng tin cậy 95% bootstrap theo cơn bão."""
+def summary(errs, by=("model", "lead_h"), n_boot=1000, seed=0, value="err_km"):
+    """Trung bình của cột value (km) và khoảng tin cậy 95% bootstrap theo cơn bão; bỏ dòng NaN."""
     rng = np.random.default_rng(seed)
     rows = []
-    for key, g in errs.groupby(list(by)):
-        per = g.groupby("sid").err_km.agg(["sum", "count"])
+    for key, g in errs.dropna(subset=[value]).groupby(list(by)):
+        per = g.groupby("sid")[value].agg(["sum", "count"])
         idx = rng.integers(0, len(per), size=(n_boot, len(per)))
         boot = per["sum"].values[idx].sum(1) / per["count"].values[idx].sum(1)
-        rows.append((*key, len(g), g.err_km.mean(), *np.percentile(boot, [2.5, 97.5])))
+        rows.append((*key, len(g), g[value].mean(), *np.percentile(boot, [2.5, 97.5])))
     return pd.DataFrame(rows, columns=[*by, "n", "mean_km", "ci_lo", "ci_hi"])
 
 
