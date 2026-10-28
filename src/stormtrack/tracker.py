@@ -60,6 +60,9 @@ def track(msl, lat0, lon0, max_lead_h=120, smooth_cells=SMOOTH_CELLS):
     n = min(msl.sizes["time"], max_lead_h // 6 + 1)
     out = np.full((n, 3), np.nan)
     raw = msl.values[:n]
+    if not np.isfinite(raw).all():
+        # NaN làm mọi phép so sánh trong _find_center sai, áp thấp nông sẽ lọt qua
+        raise ValueError("msl có NaN hoặc vô cực")
     ps = smooth(raw.astype("float64"), smooth_cells)
     guess = (lat0, lon0)
     for k in range(n):

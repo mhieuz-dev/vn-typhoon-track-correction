@@ -2,6 +2,7 @@
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
 import xarray as xr
 
 from stormtrack.errors import homogeneous, match_errors, summary
@@ -27,6 +28,7 @@ def all_tracks(inits):
             # tracker coi bước thứ k là hạn 6k giờ; file lệch mốc thì sai số sai toàn bộ
             assert pd.Timestamp(msl.time.values[0]) == t0, f"{f} không bắt đầu ở {t0}"
             assert (pd.Series(msl.time.values).diff().dropna() == pd.Timedelta(hours=6)).all(), f
+            assert np.isfinite(msl.values).all(), f"{f} có NaN"
             for r in g.itertuples():
                 tr = track(msl, r.lat0, r.lon0)
                 rows.append(tr.assign(model=model, sid=r.sid, t0=t0))

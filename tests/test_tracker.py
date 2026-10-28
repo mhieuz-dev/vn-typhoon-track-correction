@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import xarray as xr
 
 from stormtrack.geo import great_circle_km
@@ -86,3 +87,11 @@ def test_track_without_smoothing_keeps_old_behaviour():
     steps = [[vortex[i], (37, 143, 17, 0.25)] if i < 3 else [vortex[i]] for i in range(21)]
     tr = track(_field(steps), 37, 143, smooth_cells=0)
     assert abs(tr.lat.iloc[1] - 37) < 0.3 and abs(tr.lon.iloc[1] - 143) < 0.3
+
+
+def test_track_rejects_nan_field():
+    # review 29/10: NaN làm cả hai điều kiện (cực tiểu 500 km, sâu 2 hPa) luôn sai nên áp thấp nông vẫn được nhận
+    f = _field([[(15, 120, 1)]] * 3)
+    f[1, 40, 100] = np.nan
+    with pytest.raises(ValueError):
+        track(f, 15, 120)
