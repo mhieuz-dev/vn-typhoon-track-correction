@@ -8,6 +8,26 @@ SEARCH_KM = 500.0   # bán kính tìm quanh điểm dự đoán và bán kính p
 ENV_KM = 1000.0     # bán kính lấy trung bình môi trường
 MIN_DEPTH_PA = 200.0
 EDGE_CELLS = 2
+# Làm mịn Gauss (độ lệch chuẩn tính theo ô lưới 0,25 độ, ~56 km) trước khi tìm tâm: xoáy ban đầu
+# của GFS rất nhọn, FourCastNet để lại vết áp thấp đứng yên ở ô cũ nên tracker bắt nhầm bão.
+# Đo trên 250 t0: tâm FCN đứng yên sau 6 h giảm 34% -> 3%, sai số 72-120 h của cả 3 mô hình đổi < 15 km.
+SMOOTH_CELLS = 2.0
+
+
+def smooth(p, sigma_cells):
+    """Lọc Gauss tách được theo hai trục cuối (vĩ độ, kinh độ), lấy biên bằng giá trị mép."""
+    if sigma_cells <= 0:
+        return p
+    r = int(3 * sigma_cells)
+    k = np.exp(-np.arange(-r, r + 1) ** 2 / (2 * sigma_cells**2))
+    k /= k.sum()
+    for ax in (-2, -1):
+        n = p.shape[ax]
+        pad = [(0, 0)] * p.ndim
+        pad[ax] = (r, r)
+        q = np.pad(p, pad, mode="edge")
+        p = sum(w * np.take(q, np.arange(i, i + n), axis=ax) for i, w in enumerate(k))
+    return p
 
 
 def _find_center(p, lat, lon, glat, glon, lat_g, lon_g):
@@ -33,17 +53,20 @@ def _find_center(p, lat, lon, glat, glon, lat_g, lon_g):
     return best
 
 
-def track(msl, lat0, lon0, max_lead_h=120):
+def track(msl, lat0, lon0, max_lead_h=120, smooth_cells=SMOOTH_CELLS):
+    """Vị trí tâm tìm trên trường đã làm mịn; pmin_hpa lấy từ trường gốc tại tâm đó."""
     lat, lon = msl.latitude.values, msl.longitude.values
     glat, glon = np.meshgrid(lat, lon, indexing="ij")
     n = min(msl.sizes["time"], max_lead_h // 6 + 1)
     out = np.full((n, 3), np.nan)
+    raw = msl.values[:n]
+    ps = smooth(raw.astype("float64"), smooth_cells)
     guess = (lat0, lon0)
     for k in range(n):
-        c = _find_center(msl.isel(time=k).values, lat, lon, glat, glon, *guess)
+        c = _find_center(ps[k], lat, lon, glat, glon, *guess)
         if c is None:
             break
-        out[k] = lat[c[0]], lon[c[1]], msl.isel(time=k).values[c] / 100
+        out[k] = lat[c[0]], lon[c[1]], raw[k][c] / 100
         if k == 0:
             guess = tuple(out[0, :2])
         else:

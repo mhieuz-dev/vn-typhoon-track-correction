@@ -67,3 +67,22 @@ def test_track_stops_when_low_crosses_180():
     ok = tr.lat.notna()
     err = great_circle_km(tr.lat[ok], tr.lon[ok], 20, 170 + 1.5 * np.arange(21)[ok.values])
     assert np.all(err < 30) and not ok.iloc[-1]
+
+
+def test_track_ignores_stationary_imprint_of_initial_vortex():
+    # Như FourCastNet với JEBI 2024-10-01 12Z: xoáy ban đầu rất nhọn để lại vết áp thấp đứng yên,
+    # sâu hơn xoáy thật đang di chuyển; bám theo vết sót là sai bão.
+    vortex = [(37 + 0.75 * i, 143 + 0.75 * i, 15, 1.0) for i in range(21)]
+    imprint = (37, 143, 17, 0.25)
+    steps = [[vortex[i], imprint] if i < 3 else [vortex[i]] for i in range(21)]
+    tr = track(_field(steps), 37, 143)
+    err = great_circle_km(tr.lat[:6], tr.lon[:6], 37 + 0.75 * np.arange(6), 143 + 0.75 * np.arange(6))
+    assert np.all(err < 50)
+
+
+def test_track_without_smoothing_keeps_old_behaviour():
+    # phân tích độ nhạy trong bài cần chạy lại được bản không làm mịn
+    vortex = [(37 + 0.75 * i, 143 + 0.75 * i, 15, 1.0) for i in range(21)]
+    steps = [[vortex[i], (37, 143, 17, 0.25)] if i < 3 else [vortex[i]] for i in range(21)]
+    tr = track(_field(steps), 37, 143, smooth_cells=0)
+    assert abs(tr.lat.iloc[1] - 37) < 0.3 and abs(tr.lon.iloc[1] - 143) < 0.3
