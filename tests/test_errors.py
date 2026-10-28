@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stormtrack.errors import homogeneous, match_errors, paired_diff, summary
+from stormtrack.errors import holm, homogeneous, match_errors, paired_diff, summary
 
 T0 = pd.Timestamp("2024-09-04 00:00")
 
@@ -39,8 +39,8 @@ def test_homogeneous_drops_missing_model():
 
 
 def test_bootstrap_by_storm():
-    e = pd.DataFrame({"model": "A", "sid": ["S1", "S2"] * 10, "t0": T0, "lead_h": 24,
-                      "err_km": [100.0, 300.0] * 10})
+    e = pd.DataFrame({"model": "A", "sid": ["S1", "S2", "S3", "S4", "S5"] * 4, "t0": T0, "lead_h": 24,
+                      "err_km": [100.0, 300.0, 200.0, 100.0, 300.0] * 4})
     s = summary(e).iloc[0]
     assert s.n == 20 and s.mean_km == pytest.approx(200)
     assert 100 <= s.ci_lo <= s.ci_hi <= 300
@@ -58,11 +58,37 @@ def _pairs(err_a, err_b, sids):
 
 
 def test_paired_diff_constant_gap_is_significant():
-    sids = ["S1", "S2", "S3"] * 4
-    d = paired_diff(_pairs([100.0] * 12, [150.0] * 12, sids), "A", "B").iloc[0]
-    assert d.n == 12 and d.n_bao == 3
+    sids = [f"S{i}" for i in range(8)] * 2
+    d = paired_diff(_pairs([100.0] * 16, [150.0] * 16, sids), "A", "B").iloc[0]
+    assert d.n == 16 and d.n_bao == 8
     assert d.diff_km == pytest.approx(-50) and d.ci_lo == pytest.approx(-50) and d.ci_hi == pytest.approx(-50)
-    assert d.p < 0.01
+    # kiểm định đổi dấu chính xác theo cơn bão: 2 / 2^8
+    assert d.p == pytest.approx(2 / 256)
+
+
+def test_paired_diff_one_storm_proves_nothing():
+    # review 29/10: bootstrap với 1 cơn bão cho p = 0 và CI rộng 0 (bảng VN 2026 có 41 dòng như vậy)
+    d = paired_diff(_pairs([100.0] * 4, [150.0] * 4, ["S1"] * 4), "A", "B").iloc[0]
+    assert d.p == pytest.approx(1.0)
+    assert np.isnan(d.ci_lo) and np.isnan(d.ci_hi)
+
+
+def test_paired_diff_two_storms_same_sign_not_significant():
+    d = paired_diff(_pairs([100.0, 120.0] * 3, [150.0, 150.0] * 3, ["S1", "S2"] * 3), "A", "B").iloc[0]
+    assert d.p == pytest.approx(0.5)
+
+
+def test_summary_hides_ci_below_min_storms_and_reports_storm_count():
+    e = pd.DataFrame({"model": "A", "sid": ["S1", "S2"] * 5, "t0": T0, "lead_h": 24, "err_km": [100.0, 300.0] * 5})
+    s = summary(e).iloc[0]
+    assert s.n_bao == 2 and s.mean_km == pytest.approx(200)
+    assert np.isnan(s.ci_lo) and np.isnan(s.ci_hi)
+
+
+def test_holm_adjusts_and_keeps_nan():
+    p = holm(pd.Series([0.01, 0.04, np.nan, 0.03]))
+    assert p.iloc[0] == pytest.approx(0.03) and p.iloc[1] == pytest.approx(0.06)
+    assert p.iloc[3] == pytest.approx(0.06) and np.isnan(p.iloc[2])
 
 
 def test_paired_diff_uses_only_common_cases():
@@ -75,7 +101,7 @@ def test_paired_diff_uses_only_common_cases():
 def test_paired_diff_resamples_storms_not_cases():
     # S1 luôn A tốt hơn 50 km, S2 luôn A kém hơn 50 km: chỉ 2 cơn bão nên không kết luận được
     sids = ["S1", "S2"] * 10
-    d = paired_diff(_pairs([100.0, 200.0] * 10, [150.0, 150.0] * 10, sids), "A", "B").iloc[0]
+    d = paired_diff(_pairs([100.0, 200.0] * 10, [150.0, 150.0] * 10, sids), "A", "B", min_storms=2).iloc[0]
     assert d.diff_km == pytest.approx(0)
     assert d.ci_lo < 0 < d.ci_hi and d.p > 0.5
 
@@ -84,6 +110,6 @@ def test_summary_of_signed_bias_skips_missing():
     # lệch dọc quỹ đạo có dấu; NaN khi best track đứng yên (không xác định được hướng)
     e = pd.DataFrame({"model": "A", "sid": ["S1", "S2", "S3"] * 4, "t0": T0, "lead_h": 24,
                       "along_km": [-40.0, -60.0, np.nan] * 4})
-    s = summary(e, value="along_km").iloc[0]
+    s = summary(e, value="along_km", min_storms=2).iloc[0]
     assert s.n == 8 and s.mean_km == pytest.approx(-50)
     assert -60 <= s.ci_lo <= s.ci_hi <= -40

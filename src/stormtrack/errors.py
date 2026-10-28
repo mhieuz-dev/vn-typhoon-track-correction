@@ -28,21 +28,44 @@ def homogeneous(errs, models):
     return errs[full]
 
 
-def summary(errs, by=("model", "lead_h"), n_boot=1000, seed=0, value="err_km"):
-    """Trung bình của cột value (km) và khoảng tin cậy 95% bootstrap theo cơn bão; bỏ dòng NaN."""
+# Dưới ngưỡng này bootstrap theo cơn bão suy biến (1 cơn bão cho CI rộng 0), nên không báo CI.
+MIN_STORMS = 5
+
+
+def _boot_ci(per, n_boot, rng, min_storms):
+    """CI 95% của tỉ số tổng theo cơn bão; per có cột sum, count (mỗi dòng một cơn bão)."""
+    if len(per) < min_storms:
+        return np.nan, np.nan
+    idx = rng.integers(0, len(per), size=(n_boot, len(per)))
+    boot = per["sum"].values[idx].sum(1) / per["count"].values[idx].sum(1)
+    return tuple(np.percentile(boot, [2.5, 97.5]))
+
+
+def _sign_flip_p(sums, n_perm, rng):
+    """p hai phía của kiểm định đổi dấu theo cơn bão: chính xác khi <= 16 cơn bão, Monte Carlo khi nhiều hơn."""
+    k = len(sums)
+    obs = abs(sums.sum())
+    if k <= 16:
+        signs = 1 - 2 * ((np.arange(2**k)[:, None] >> np.arange(k)) & 1)
+        return float((np.abs(signs @ sums) >= obs - 1e-9).mean())
+    signs = rng.choice([-1.0, 1.0], size=(n_perm, k))
+    return float((1 + (np.abs(signs @ sums) >= obs - 1e-9).sum()) / (1 + n_perm))
+
+
+def summary(errs, by=("model", "lead_h"), n_boot=1000, seed=0, value="err_km", min_storms=MIN_STORMS):
+    """Trung bình của cột value (km), số cơn bão và CI 95% bootstrap theo cơn bão; bỏ dòng NaN.
+    CI là NaN khi ít hơn min_storms cơn bão."""
     rng = np.random.default_rng(seed)
     rows = []
     for key, g in errs.dropna(subset=[value]).groupby(list(by)):
         per = g.groupby("sid")[value].agg(["sum", "count"])
-        idx = rng.integers(0, len(per), size=(n_boot, len(per)))
-        boot = per["sum"].values[idx].sum(1) / per["count"].values[idx].sum(1)
-        rows.append((*key, len(g), g[value].mean(), *np.percentile(boot, [2.5, 97.5])))
-    return pd.DataFrame(rows, columns=[*by, "n", "mean_km", "ci_lo", "ci_hi"])
+        rows.append((*key, len(g), len(per), g[value].mean(), *_boot_ci(per, n_boot, rng, min_storms)))
+    return pd.DataFrame(rows, columns=[*by, "n", "n_bao", "mean_km", "ci_lo", "ci_hi"])
 
 
-def paired_diff(errs, model_a, model_b, by=("lead_h",), n_boot=10000, seed=0):
-    """Sai số A trừ B trên đúng các ca cả hai cùng có; CI 95% và p hai phía bằng bootstrap theo cơn bão.
-    diff_km < 0 nghĩa là A tốt hơn B."""
+def paired_diff(errs, model_a, model_b, by=("lead_h",), n_boot=10000, seed=0, min_storms=MIN_STORMS):
+    """Sai số A trừ B trên đúng các ca cả hai cùng có. CI 95% bootstrap theo cơn bão (NaN khi ít hơn
+    min_storms cơn bão); p hai phía từ kiểm định đổi dấu theo cơn bão. diff_km < 0 nghĩa là A tốt hơn B."""
     rng = np.random.default_rng(seed)
     w = errs[errs.model.isin([model_a, model_b])].pivot_table(
         index=["sid", "t0", *by], columns="model", values="err_km").dropna(subset=[model_a, model_b]).reset_index()
@@ -50,9 +73,16 @@ def paired_diff(errs, model_a, model_b, by=("lead_h",), n_boot=10000, seed=0):
     rows = []
     for key, g in w.groupby(list(by)):
         per = g.groupby("sid").d.agg(["sum", "count"])
-        idx = rng.integers(0, len(per), size=(n_boot, len(per)))
-        boot = per["sum"].values[idx].sum(1) / per["count"].values[idx].sum(1)
-        p = min(1.0, 2 * min((boot <= 0).mean(), (boot >= 0).mean()))
         rows.append((*key, len(g), len(per), g[model_a].mean(), g[model_b].mean(), g.d.mean(),
-                     *np.percentile(boot, [2.5, 97.5]), p))
+                     *_boot_ci(per, n_boot, rng, min_storms), _sign_flip_p(per["sum"].values, n_boot, rng)))
     return pd.DataFrame(rows, columns=[*by, "n", "n_bao", "mean_a", "mean_b", "diff_km", "ci_lo", "ci_hi", "p"])
+
+
+def holm(p):
+    """Hiệu chỉnh Holm-Bonferroni cho một họ kiểm định; giữ nguyên NaN."""
+    p = pd.Series(p, dtype=float)
+    q = p.dropna().sort_values()
+    m = len(q)
+    adj = np.minimum(1.0, np.maximum.accumulate(q.values * (m - np.arange(m))))
+    return pd.Series(adj, index=q.index).reindex(p.index)
+

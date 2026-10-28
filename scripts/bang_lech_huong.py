@@ -17,9 +17,7 @@ def main():
         for tap, sub in {"wnp": e, "scs": e[e.in_scs], "vn": e[e.near_vn]}.items():
             parts = [summary(sub, value=v).rename(columns={"mean_km": f"{v[:-3]}_km", "ci_lo": f"{v[:-3]}_lo",
                                                            "ci_hi": f"{v[:-3]}_hi"}) for v in ("along_km", "cross_km")]
-            t = parts[0].merge(parts[1].drop(columns="n"), on=["model", "lead_h"])
-            t["n_bao"] = t.set_index(["model", "lead_h"]).index.map(
-                sub.dropna(subset=["along_km"]).groupby(["model", "lead_h"]).sid.nunique())
+            t = parts[0].merge(parts[1].drop(columns=["n", "n_bao"]), on=["model", "lead_h"])
             t.to_csv(OUT / f"lech_huong_{tap}_{period}.csv", index=False)
             print(f"\n== {tap} {period} ==")
             print(t[t.lead_h.isin([24, 48, 72, 120])].round(0).to_string(index=False))
