@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stormtrack.errors import homogeneous, match_errors, summary
+from stormtrack.errors import homogeneous, match_errors, paired_diff, summary
 
 T0 = pd.Timestamp("2024-09-04 00:00")
 
@@ -49,3 +49,32 @@ def test_bootstrap_by_storm():
 def test_homogeneous_requires_expected_models():
     e = pd.concat([match_errors(_tracks("A", 0), _storms()), match_errors(_tracks("B", 0.5), _storms())])
     assert homogeneous(e, models=("A", "B", "C")).empty
+
+
+def _pairs(err_a, err_b, sids):
+    rows = [("A", sid, T0 + pd.Timedelta(hours=12 * k), 24, ea) for k, (sid, ea) in enumerate(zip(sids, err_a))]
+    rows += [("B", sid, T0 + pd.Timedelta(hours=12 * k), 24, eb) for k, (sid, eb) in enumerate(zip(sids, err_b))]
+    return pd.DataFrame(rows, columns=["model", "sid", "t0", "lead_h", "err_km"])
+
+
+def test_paired_diff_constant_gap_is_significant():
+    sids = ["S1", "S2", "S3"] * 4
+    d = paired_diff(_pairs([100.0] * 12, [150.0] * 12, sids), "A", "B").iloc[0]
+    assert d.n == 12 and d.n_bao == 3
+    assert d.diff_km == pytest.approx(-50) and d.ci_lo == pytest.approx(-50) and d.ci_hi == pytest.approx(-50)
+    assert d.p < 0.01
+
+
+def test_paired_diff_uses_only_common_cases():
+    e = _pairs([100.0, 100.0], [150.0, 900.0], ["S1", "S2"])
+    e = e.drop(e.index[(e.model == "A") & (e.sid == "S2")])
+    d = paired_diff(e, "A", "B").iloc[0]
+    assert d.n == 1 and d.diff_km == pytest.approx(-50)
+
+
+def test_paired_diff_resamples_storms_not_cases():
+    # S1 luôn A tốt hơn 50 km, S2 luôn A kém hơn 50 km: chỉ 2 cơn bão nên không kết luận được
+    sids = ["S1", "S2"] * 10
+    d = paired_diff(_pairs([100.0, 200.0] * 10, [150.0, 150.0] * 10, sids), "A", "B").iloc[0]
+    assert d.diff_km == pytest.approx(0)
+    assert d.ci_lo < 0 < d.ci_hi and d.p > 0.5
