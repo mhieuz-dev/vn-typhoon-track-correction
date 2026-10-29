@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.regions import in_scs, near_vn
@@ -29,3 +30,16 @@ def test_in_scs_box():
 
 def test_near_vn_box():
     assert near_vn(21, 107) and not near_vn(21, 115)
+
+
+def test_load_storms_drops_spur_tracks():
+    # IBTrACS có nhánh quỹ đạo thay thế (TRACK_TYPE chứa "spur"), không phải bão riêng
+    assert "2024251N22150" not in set(load_storms(FIX, range(2024, 2025)).sid)
+
+
+def test_load_storms_flags_tropical_stage():
+    # điểm kiểm tra chỉ tính khi hệ thống còn là xoáy thuận nhiệt đới: bỏ NATURE ET/DS và cấp JMA 6
+    s = load_storms(FIX, range(2024, 2025)).set_index(["sid", "time"])
+    assert not s.loc[("2024250N20140", pd.Timestamp("2024-09-07 18:00")), "tc"]
+    assert s.loc[("2024250N20140", pd.Timestamp("2024-09-07 12:00")), "tc"]
+    assert s.drop(index="2024250N20140", level="sid").tc.all()
