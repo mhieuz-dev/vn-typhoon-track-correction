@@ -13,6 +13,7 @@ import requests
 
 from stormtrack.himawari import AREA, ROWS_PER_SEG, crop_bt, segments_for_box, slot_urls, slots
 from stormtrack.ibtracs import init_times, load_storms
+from stormtrack.nhat_ky import append_csv, done_t0
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "du_lieu" / "himawari"
@@ -92,7 +93,7 @@ def main():
     tmp_root.mkdir(exist_ok=True)
     log = OUT / "log.csv"
     inits = init_times(load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027)))
-    done = set(pd.read_csv(log, parse_dates=["t0"]).t0) if log.exists() else set()
+    done = done_t0(log)
     todo = [pd.Timestamp(t) for t in sorted(inits.t0.unique()) if pd.Timestamp(t) not in done]
     if args.gioi_han:
         todo = todo[:args.gioi_han]
@@ -109,7 +110,7 @@ def main():
                 np.savez_compressed(OUT / f"{sid}_{t0:%Y%m%d%H}.npz", bt=np.stack(imgs), khung=np.array(khung),
                                     nan_frac=np.array(nanf))
                 rows.append({"t0": t0, "sid": sid, "khung": "|".join(khung), "nan_frac": "|".join(f"{x:.3f}" for x in nanf)})
-            pd.DataFrame(rows).to_csv(log, mode="a", header=not log.exists(), index=False)
+            append_csv(log, pd.DataFrame(rows))
             if k % 50 == 0:
                 print(f"{k}/{len(todo)}", flush=True)
 

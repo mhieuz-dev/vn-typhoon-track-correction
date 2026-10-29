@@ -14,6 +14,7 @@ import requests
 from stormtrack.flow import patch, shear, steering, venti2
 from stormtrack.gfs import fetch_fields
 from stormtrack.ibtracs import init_times, load_storms
+from stormtrack.nhat_ky import append_csv, done_t0
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "du_lieu" / "moi_truong"
@@ -70,7 +71,7 @@ def main():
     log, out = OUT / "log.csv", OUT / "dac_trung.csv"
     inits = init_times(load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027)))
     tracks = pd.read_csv(ROOT / "ket_qua" / "quy_dao_nen.csv", parse_dates=["t0"])
-    done = set(pd.read_csv(log, parse_dates=["t0"]).t0) if log.exists() else set()
+    done = done_t0(log)
     todo = [t for t in sorted(inits.t0.unique()) if pd.Timestamp(t) not in done]
     if args.gioi_han:
         todo = todo[:args.gioi_han]
@@ -82,8 +83,8 @@ def main():
                 print(f"lỗi mạng ở {t0}, để lần chạy sau", flush=True)
                 continue
             # ghi từng t0 xong ngay để chạy lại được khi đứt mạng
-            df.to_csv(out, mode="a", header=not out.exists(), index=False)
-            pd.DataFrame({"t0": [t0], "n": [len(df)]}).to_csv(log, mode="a", header=not log.exists(), index=False)
+            append_csv(out, df)
+            append_csv(log, pd.DataFrame({"t0": [t0], "n": [len(df)]}))
             if k % 50 == 0:
                 print(f"{k}/{len(todo)}", flush=True)
 
