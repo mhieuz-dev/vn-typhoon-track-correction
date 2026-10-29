@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stormtrack.himawari import AREA, crop_bt, sat_for, segments_for_box, slot_urls, slots
+from stormtrack.himawari import AREA, candidates, window, crop_bt, sat_for, segments_for_box, slot_urls, slots
 
 
 def test_sat_switch_date():
@@ -45,3 +45,53 @@ def test_crop_bt_outside_source_is_nan():
     lons, lats = np.meshgrid(lo, la)
     out = crop_bt(lats.astype("float32"), lons, lats, 20.0, 139.0)
     assert np.isnan(out[:, -1].astype(float)).all() and np.isfinite(out[:, 0].astype(float)).all()
+
+
+def test_candidates_try_other_satellite_before_older_slot():
+    # 10-11/2025 kho Himawari-9 trống nhưng Himawari-8 có (đo 30/10/2026): thử vệ tinh kia trước khung cũ hơn
+    c = candidates(pd.Timestamp("2025-11-05 12:00"))
+    assert c == [(pd.Timestamp("2025-11-05 11:50"), "noaa-himawari9"), (pd.Timestamp("2025-11-05 11:50"), "noaa-himawari8"),
+                 (pd.Timestamp("2025-11-05 11:40"), "noaa-himawari9"), (pd.Timestamp("2025-11-05 11:40"), "noaa-himawari8")]
+
+
+def test_slot_url_for_named_satellite():
+    u = slot_urls(pd.Timestamp("2025-11-05 11:50"), [3], sat="noaa-himawari8")
+    assert u == ["https://noaa-himawari8.s3.amazonaws.com/AHI-L1b-FLDK/2025/11/05/1150/"
+                 "HS_H08_20251105_1150_B13_FLDK_R20_S0310.DAT.bz2"]
+
+
+@pytest.mark.parametrize("lat0,lon0", [(21.0, 106.0), (42.7, 163.2), (25.0, 179.3), (15.0, 115.0)])
+def test_window_contains_whole_box(lat0, lon0):
+    # review dữ liệu 30/10: cột chỉ tính ở vĩ độ tâm làm 63 ô (bão gần Việt Nam, vĩ độ cao phía đông) trống 1-7 %
+    r0, r1, c0, c1 = window(lat0, lon0)
+    edge = np.linspace(-5.12, 5.12, 41)
+    for a in edge:
+        for b in (-5.12, 5.12):
+            for la, lo in ((lat0 + a, lon0 + b), (lat0 + b, lon0 + a)):
+                col, row = AREA.get_array_indices_from_lonlat(((lo + 180) % 360) - 180, la)
+                assert r0 <= int(row) < r1 and c0 <= int(col) < c1
+
+
+def _load_script():
+    import importlib.util
+    from pathlib import Path
+    p = Path(__file__).resolve().parents[1] / "scripts" / "tai_himawari.py"
+    spec = importlib.util.spec_from_file_location("tai_himawari", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_tiny_segment_counts_as_missing(tmp_path):
+    # khung 2024-11-10 23:50 trên AWS chỉ 18-26 KB mỗi đoạn (bình thường 1-3 MB): quét hỏng, phải thử khung khác
+    import bz2
+
+    class R:
+        status_code = 200
+        content = bz2.compress(b"x" * 10)
+
+    class S:
+        def get(self, url, timeout=None):
+            return R()
+
+    assert _load_script()._download(pd.Timestamp("2024-11-10 23:50"), [3], tmp_path, S(), "noaa-himawari9") is None

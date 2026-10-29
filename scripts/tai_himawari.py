@@ -11,21 +11,23 @@ import numpy as np
 import pandas as pd
 import requests
 
-from stormtrack.himawari import AREA, ROWS_PER_SEG, crop_bt, segments_for_box, slot_urls, slots
+from stormtrack.himawari import AREA, candidates, crop_bt, segments_for_box, slot_urls, window
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.nhat_ky import append_csv, done_t0
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "du_lieu" / "himawari"
 OFFSETS_H = (-6, -3, 0)
+# đoạn B13 bình thường nén 1,2-3,2 MB; khung 2024-11-10 23:50 chỉ 18-26 KB (quét hỏng), coi như thiếu
+MIN_BYTES = 200_000
 
 
-def _download(t, segs, tmp, s):
-    """Tải và giải nén các đoạn của khung t; False nếu thiếu đoạn nào."""
+def _download(t, segs, tmp, s, sat):
+    """Tải và giải nén các đoạn của khung t ở kho sat; None nếu thiếu đoạn nào."""
     paths = []
-    for url in slot_urls(t, segs):
+    for url in slot_urls(t, segs, sat):
         r = s.get(url, timeout=120)
-        if r.status_code != 200:
+        if r.status_code != 200 or len(r.content) < MIN_BYTES:
             return None
         p = tmp / Path(url).name.removesuffix(".bz2")
         p.write_bytes(bz2.decompress(r.content))
@@ -41,11 +43,7 @@ def _crops(paths, storms):
     da = sc["B13"]
     out = {}
     for sid, la, lo in storms:
-        segs = segments_for_box(la, lo)
-        r0, r1 = (segs[0] - 1) * ROWS_PER_SEG, segs[-1] * ROWS_PER_SEG
-        cols = [AREA.get_array_indices_from_lonlat(((lo + d + 180) % 360) - 180, la)[0] for d in (-5.5, 0, 5.5)]
-        cols = [int(c) for c in cols if not np.ma.is_masked(c)]
-        c0, c1 = max(min(cols) - 20, 0), min(max(cols) + 20, AREA.width)
+        r0, r1, c0, c1 = window(la, lo)
         bt = da[r0:r1, c0:c1].values
         lons, lats = AREA.get_lonlats(data_slice=(slice(r0, r1), slice(c0, c1)))
         lons, lats = np.where(np.isfinite(lons) & (np.abs(lons) < 1e30), lons, np.nan), np.where(np.abs(lats) < 1e30, lats, np.nan)
@@ -65,10 +63,10 @@ def job(t0, storms, tmp_root):
         tmp = Path(tempfile.mkdtemp(dir=tmp_root))
         try:
             got, used = None, ""
-            for t in slots(t0 + pd.Timedelta(hours=off)):
-                got = _download(t, segs, tmp, s) if segs else None
+            for t, sat in candidates(t0 + pd.Timedelta(hours=off)):
+                got = _download(t, segs, tmp, s, sat) if segs else None
                 if got:
-                    used = f"{t:%Y%m%d%H%M}"
+                    used = f"{t:%Y%m%d%H%M}{sat[-1]}"
                     break
             crops = _crops(got, storms) if got else {}
         except requests.RequestException:
