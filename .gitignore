@@ -8,3 +8,4 @@ thiet_ke_*.md
 __pycache__/
 .superpowers/
 ket_qua/
+*.egg-info/
