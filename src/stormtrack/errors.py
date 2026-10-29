@@ -25,6 +25,21 @@ def match_errors(tracks, storms):
               "tc_obs", "wind_obs"]]
 
 
+MAU = ("tc", "tc34", "tatca")
+
+
+def chon_mau(errs, mau="tc"):
+    """Lọc điểm kiểm tra theo trạng thái bão lúc kiểm: "tc" còn là xoáy thuận nhiệt đới (mẫu chính),
+    "tc34" thêm gió từ 34 kt (gần cách Yamaguchi 2025 chấm bão có tên), "tatca" không lọc."""
+    if mau == "tc":
+        return errs[errs.tc_obs.astype(bool)]
+    if mau == "tc34":
+        return errs[errs.tc_obs.astype(bool) & (errs.wind_obs >= 34)]
+    if mau == "tatca":
+        return errs
+    raise ValueError(f"mẫu không hợp lệ: {mau}, chọn trong {MAU}")
+
+
 def homogeneous(errs, models):
     """Giữ (sid, t0, lead_h) có đủ mọi mô hình trong models; mô hình vắng mặt làm tập rỗng."""
     errs = errs[errs.model.isin(models)]

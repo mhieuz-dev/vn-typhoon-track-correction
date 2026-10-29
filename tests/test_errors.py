@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stormtrack.errors import add_storm_groups, coverage, holm, homogeneous, match_errors, paired_diff, summary
+from stormtrack.errors import add_storm_groups, chon_mau, coverage, holm, homogeneous, match_errors, paired_diff, summary
 
 T0 = pd.Timestamp("2024-09-04 00:00")
 
@@ -162,3 +162,14 @@ def test_match_errors_carries_verification_stage():
     e = match_errors(_tracks("A", 0.0), st).set_index("lead_h")
     assert not e.loc[24, "tc_obs"] and e.loc[24, "wind_obs"] == 30
     assert e.loc[12, "tc_obs"] and e.loc[12, "wind_obs"] == 80
+
+
+def test_chon_mau_rules():
+    # mẫu chính "tc": bão còn là xoáy nhiệt đới lúc kiểm tra (gồm áp thấp nhiệt đới, quan trọng khi
+    # bão suy yếu trước khi vào Việt Nam); "tc34" thêm gió từ 34 kt để so với Yamaguchi; "tatca" như cũ
+    e = pd.DataFrame({"tc_obs": [True, True, False], "wind_obs": [50.0, 25.0, 60.0], "err_km": [1.0, 2.0, 3.0]})
+    assert chon_mau(e, "tc").err_km.tolist() == [1.0, 2.0]
+    assert chon_mau(e, "tc34").err_km.tolist() == [1.0]
+    assert len(chon_mau(e, "tatca")) == 3
+    with pytest.raises(ValueError):
+        chon_mau(e, "khac")
