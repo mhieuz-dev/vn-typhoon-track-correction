@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from stormtrack.errors import holm, paired_diff
+from stormtrack.errors import add_storm_groups, holm, paired_diff
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "ket_qua"
@@ -15,14 +15,17 @@ PAIRS = [("GRAP_v100", "PANG_v100"), ("PANG_v100", "FOUR_v200"), ("GRAP_v100", "
 
 
 def main():
-    errs = pd.read_csv(OUT / "sai_so_tho_chi_tiet.csv", parse_dates=["t0"])
+    # nhóm tính trên toàn bộ tập để hai cơn bão đồng thời luôn cùng nhóm dù chỉ một cơn vào Biển Đông
+    errs = add_storm_groups(pd.read_csv(OUT / "sai_so_tho_chi_tiet.csv", parse_dates=["t0"]))
     for period, years in PERIODS.items():
         e = errs[errs.t0.dt.year.isin(list(years))]
         for tap, sub in {"wnp": e, "scs": e[e.in_scs], "vn": e[e.near_vn]}.items():
-            t = pd.concat([paired_diff(sub, a, b).assign(a=a, b=b) for a, b in PAIRS], ignore_index=True)
-            key = t.lead_h.isin(KEY_LEADS)
-            t["p_holm"] = holm(t.p.where(key))
-            t.to_csv(OUT / f"so_sanh_cap_{tap}_{period}.csv", index=False)
+            # độ nhạy: đơn vị lấy mẫu lại là nhóm bão đồng thời (chung lần chạy mô hình) thay vì từng cơn bão
+            for unit, suffix in (("sid", ""), ("nhom", "_nhom")):
+                t = pd.concat([paired_diff(sub, a, b, unit=unit).assign(a=a, b=b) for a, b in PAIRS],
+                              ignore_index=True)
+                t["p_holm"] = holm(t.p.where(t.lead_h.isin(KEY_LEADS)))
+                t.to_csv(OUT / f"so_sanh_cap{suffix}_{tap}_{period}.csv", index=False)
             k = t[t.lead_h.isin([24, 48, 72, 96, 120])]
             print(f"\n== {tap} {period} ==")
             print(k[["a", "b", "lead_h", "n", "n_bao", "diff_km", "ci_lo", "ci_hi", "p", "p_holm"]].round(3).to_string(index=False))
