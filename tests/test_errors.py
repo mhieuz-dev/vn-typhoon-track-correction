@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stormtrack.errors import coverage, holm, homogeneous, match_errors, paired_diff, summary
+from stormtrack.errors import add_storm_groups, coverage, holm, homogeneous, match_errors, paired_diff, summary
 
 T0 = pd.Timestamp("2024-09-04 00:00")
 
@@ -122,3 +122,34 @@ def test_summary_of_signed_bias_skips_missing():
     s = summary(e, value="along_km", min_storms=2).iloc[0]
     assert s.n == 8 and s.mean_km == pytest.approx(-50)
     assert -60 <= s.ci_lo <= s.ci_hi <= -40
+
+
+def test_paired_diff_rejects_duplicate_cases():
+    # review 29/10: pivot_table lấy trung bình dòng trùng một cách im lặng
+    e = _pairs([100.0, 100.0], [150.0, 150.0], ["S1", "S2"])
+    with pytest.raises(ValueError):
+        paired_diff(pd.concat([e, e.iloc[[0]]]), "A", "B")
+
+
+def test_paired_diff_requires_lead_in_by():
+    e = _pairs([100.0, 100.0], [150.0, 150.0], ["S1", "S2"]).assign(in_scs=True)
+    with pytest.raises(ValueError):
+        paired_diff(e, "A", "B", by=("in_scs",))
+
+
+def test_storm_groups_join_storms_sharing_a_run():
+    # các cơn bão cùng tồn tại chung một lần chạy mô hình nên sai số không độc lập
+    t = pd.Timestamp("2024-09-01")
+    e = pd.DataFrame({"sid": ["S1", "S1", "S2", "S3", "S4"],
+                      "t0": [t, t + pd.Timedelta(hours=12), t + pd.Timedelta(hours=12), t + pd.Timedelta(days=9),
+                             t + pd.Timedelta(days=20)]})
+    g = add_storm_groups(e).drop_duplicates("sid").set_index("sid").nhom
+    assert g["S1"] == g["S2"] and g["S3"] != g["S1"] and g["S4"] != g["S3"]
+
+
+def test_summary_resamples_groups_when_asked():
+    # 6 cơn bão nhưng cùng một nhóm: chỉ 1 đơn vị lấy mẫu lại nên không có CI
+    e = pd.DataFrame({"model": "A", "sid": [f"S{i}" for i in range(6)] * 2, "nhom": 0, "t0": T0,
+                      "lead_h": 24, "err_km": [100.0, 300.0] * 6})
+    s = summary(e, unit="nhom").iloc[0]
+    assert s.n_bao == 6 and np.isnan(s.ci_lo)

@@ -52,28 +52,56 @@ def _sign_flip_p(sums, n_perm, rng):
     return float((1 + (np.abs(signs @ sums) >= obs - 1e-9).sum()) / (1 + n_perm))
 
 
-def summary(errs, by=("model", "lead_h"), n_boot=1000, seed=0, value="err_km", min_storms=MIN_STORMS):
-    """Trung bình của cột value (km), số cơn bão và CI 95% bootstrap theo cơn bão; bỏ dòng NaN.
-    CI là NaN khi ít hơn min_storms cơn bão."""
+def add_storm_groups(errs):
+    """Thêm cột nhom: các cơn bão cùng có mặt trong một lần khởi tạo t0 (chung một lần chạy mô hình)
+    được gộp một nhóm, nối bắc cầu; dùng làm đơn vị lấy mẫu lại cho phân tích độ nhạy."""
+    sids = errs.sid.unique()
+    parent = {s: s for s in sids}
+
+    def root(s):
+        while parent[s] != s:
+            parent[s] = parent[parent[s]]
+            s = parent[s]
+        return s
+
+    for _, g in errs.drop_duplicates(["t0", "sid"]).groupby("t0").sid:
+        first = root(g.iloc[0])
+        for s in g.iloc[1:]:
+            parent[root(s)] = first
+    codes = {r: n for n, r in enumerate(sorted({root(s) for s in sids}))}
+    return errs.assign(nhom=errs.sid.map(lambda s: codes[root(s)]))
+
+
+def summary(errs, by=("model", "lead_h"), n_boot=1000, seed=0, value="err_km", min_storms=MIN_STORMS,
+            unit="sid"):
+    """Trung bình của cột value (km), số cơn bão và CI 95% bootstrap theo đơn vị unit (mặc định cơn bão,
+    "nhom" để gộp bão đồng thời); bỏ dòng NaN. CI là NaN khi ít hơn min_storms đơn vị."""
     rng = np.random.default_rng(seed)
     rows = []
     for key, g in errs.dropna(subset=[value]).groupby(list(by)):
-        per = g.groupby("sid")[value].agg(["sum", "count"])
-        rows.append((*key, len(g), len(per), g[value].mean(), *_boot_ci(per, n_boot, rng, min_storms)))
+        per = g.groupby(unit)[value].agg(["sum", "count"])
+        rows.append((*key, len(g), g.sid.nunique(), g[value].mean(), *_boot_ci(per, n_boot, rng, min_storms)))
     return pd.DataFrame(rows, columns=[*by, "n", "n_bao", "mean_km", "ci_lo", "ci_hi"])
 
 
-def paired_diff(errs, model_a, model_b, by=("lead_h",), n_boot=10000, seed=0, min_storms=MIN_STORMS):
-    """Sai số A trừ B trên đúng các ca cả hai cùng có. CI 95% bootstrap theo cơn bão (NaN khi ít hơn
-    min_storms cơn bão); p hai phía từ kiểm định đổi dấu theo cơn bão. diff_km < 0 nghĩa là A tốt hơn B."""
+def paired_diff(errs, model_a, model_b, by=("lead_h",), n_boot=10000, seed=0, min_storms=MIN_STORMS,
+                unit="sid"):
+    """Sai số A trừ B trên đúng các ca cả hai cùng có. CI 95% bootstrap theo đơn vị unit (mặc định cơn bão;
+    NaN khi ít hơn min_storms đơn vị); p hai phía từ kiểm định đổi dấu theo cùng đơn vị.
+    diff_km < 0 nghĩa là A tốt hơn B."""
+    if "lead_h" not in by:
+        raise ValueError("by phải chứa lead_h, nếu không các hạn bị lấy trung bình lẫn nhau")
     rng = np.random.default_rng(seed)
-    w = errs[errs.model.isin([model_a, model_b])].pivot_table(
-        index=["sid", "t0", *by], columns="model", values="err_km").dropna(subset=[model_a, model_b]).reset_index()
+    idx = ["sid", "t0", *by] + ([unit] if unit != "sid" else [])
+    e = errs[errs.model.isin([model_a, model_b])]
+    if e.duplicated([*idx, "model"]).any():
+        raise ValueError("có dòng trùng (model, sid, t0, lead_h)")
+    w = e.pivot(index=idx, columns="model", values="err_km").dropna(subset=[model_a, model_b]).reset_index()
     w["d"] = w[model_a] - w[model_b]
     rows = []
     for key, g in w.groupby(list(by)):
-        per = g.groupby("sid").d.agg(["sum", "count"])
-        rows.append((*key, len(g), len(per), g[model_a].mean(), g[model_b].mean(), g.d.mean(),
+        per = g.groupby(unit).d.agg(["sum", "count"])
+        rows.append((*key, len(g), g.sid.nunique(), g[model_a].mean(), g[model_b].mean(), g.d.mean(),
                      *_boot_ci(per, n_boot, rng, min_storms), _sign_flip_p(per["sum"].values, n_boot, rng)))
     return pd.DataFrame(rows, columns=[*by, "n", "n_bao", "mean_a", "mean_b", "diff_km", "ci_lo", "ci_hi", "p"])
 
