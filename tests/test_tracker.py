@@ -3,7 +3,7 @@ import pytest
 import xarray as xr
 
 from stormtrack.geo import great_circle_km
-from stormtrack.tracker import track
+from stormtrack.tracker import smooth, track
 
 LAT = np.arange(50, -0.25, -0.25)
 LON = np.arange(95, 180.25, 0.25)
@@ -95,3 +95,36 @@ def test_track_rejects_nan_field():
     f[1, 40, 100] = np.nan
     with pytest.raises(ValueError):
         track(f, 15, 120)
+
+
+def test_smooth_identity_when_sigma_zero():
+    a = np.random.default_rng(0).normal(size=(2, 9, 11))
+    assert smooth(a, 0) is a
+
+
+def test_smooth_keeps_constant_and_linear_fields():
+    # nhân chuẩn hoá về 1 và đối xứng: hằng số giữ nguyên mọi nơi, mặt phẳng giữ nguyên xa mép
+    c = np.full((1, 30, 40), 101000.0)
+    assert np.allclose(smooth(c, 2.0), c)
+    i, j = np.meshgrid(np.arange(30), np.arange(40), indexing="ij")
+    lin = (3.0 * i - 2.0 * j)[None]
+    assert np.allclose(smooth(lin, 2.0)[:, 6:-6, 6:-6], lin[:, 6:-6, 6:-6])
+
+
+def test_smooth_matches_reference_convolution():
+    a = np.random.default_rng(1).normal(size=(2, 20, 25))
+    r = 6
+    k = np.exp(-np.arange(-r, r + 1) ** 2 / 8.0)
+    k /= k.sum()
+    ref = a.copy()
+    for ax in (1, 2):
+        ref = np.apply_along_axis(lambda v: np.convolve(np.pad(v, r, mode="edge"), k, "valid"), ax, ref)
+    assert np.allclose(smooth(a, 2.0), ref)
+
+
+def test_track_pmin_is_raw_minimum_near_center():
+    # review 29/10: tâm tìm trên trường mịn, nhưng pmin phải là cực tiểu của trường gốc quanh tâm
+    f = _field([[(15, 120, 30, 2.0), (15.25, 120.25, 3, 0.2)]] * 3)
+    tr = track(f, 15, 120)
+    raw_min = float(f[0].sel(latitude=slice(16, 14), longitude=slice(119, 121)).min()) / 100
+    assert tr.pmin_hpa.iloc[0] == pytest.approx(raw_min, abs=1e-3)

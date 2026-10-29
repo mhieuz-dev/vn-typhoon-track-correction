@@ -8,10 +8,12 @@ SEARCH_KM = 500.0   # bán kính tìm quanh điểm dự đoán và bán kính p
 ENV_KM = 1000.0     # bán kính lấy trung bình môi trường
 MIN_DEPTH_PA = 200.0
 EDGE_CELLS = 2
-# Làm mịn Gauss (độ lệch chuẩn tính theo ô lưới 0,25 độ, ~56 km) trước khi tìm tâm: xoáy ban đầu
+# Làm mịn Gauss (độ lệch chuẩn 2 ô lưới = 0,5 độ theo cả hai trục, đẳng hướng theo ô chứ không theo km:
+# khoảng 56 km theo vĩ tuyến, 43 km theo kinh tuyến ở 40N) trước khi tìm tâm: xoáy ban đầu
 # của GFS rất nhọn, FourCastNet để lại vết áp thấp đứng yên ở ô cũ nên tracker bắt nhầm bão.
 # Đo trên 250 t0: tâm FCN đứng yên sau 6 h giảm 34% -> 3%, sai số 72-120 h của cả 3 mô hình đổi < 15 km.
 SMOOTH_CELLS = 2.0
+PMIN_CELLS = 2      # pmin là cực tiểu trường gốc trong cửa sổ +-2 ô quanh tâm tìm trên trường mịn
 
 
 def smooth(p, sigma_cells):
@@ -54,7 +56,7 @@ def _find_center(p, lat, lon, glat, glon, lat_g, lon_g):
 
 
 def track(msl, lat0, lon0, max_lead_h=120, smooth_cells=SMOOTH_CELLS):
-    """Vị trí tâm tìm trên trường đã làm mịn; pmin_hpa lấy từ trường gốc tại tâm đó."""
+    """Vị trí tâm tìm trên trường đã làm mịn; pmin_hpa là cực tiểu trường gốc trong +-PMIN_CELLS ô quanh tâm."""
     lat, lon = msl.latitude.values, msl.longitude.values
     glat, glon = np.meshgrid(lat, lon, indexing="ij")
     n = min(msl.sizes["time"], max_lead_h // 6 + 1)
@@ -69,7 +71,9 @@ def track(msl, lat0, lon0, max_lead_h=120, smooth_cells=SMOOTH_CELLS):
         c = _find_center(ps[k], lat, lon, glat, glon, *guess)
         if c is None:
             break
-        out[k] = lat[c[0]], lon[c[1]], raw[k][c] / 100
+        i, j = c
+        win = raw[k][max(i - PMIN_CELLS, 0):i + PMIN_CELLS + 1, max(j - PMIN_CELLS, 0):j + PMIN_CELLS + 1]
+        out[k] = lat[i], lon[j], win.min() / 100
         if k == 0:
             guess = tuple(out[0, :2])
         else:
