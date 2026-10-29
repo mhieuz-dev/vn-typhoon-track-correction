@@ -1,4 +1,5 @@
 """So sánh ghép cặp sai số quỹ đạo giữa các mô hình nền, bootstrap theo cơn bão (RQ1)."""
+import argparse
 from pathlib import Path
 
 import pandas as pd
@@ -15,8 +16,11 @@ PAIRS = [("GRAP_v100", "PANG_v100"), ("PANG_v100", "FOUR_v200"), ("GRAP_v100", "
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=Path, default=OUT, help="thư mục có sai_so_tho_chi_tiet.csv (mặc định ket_qua)")
+    out = ap.parse_args().out
     # nhóm tính trên toàn bộ tập để hai cơn bão đồng thời luôn cùng nhóm dù chỉ một cơn vào Biển Đông
-    errs = add_storm_groups(pd.read_csv(OUT / "sai_so_tho_chi_tiet.csv", parse_dates=["t0"]))
+    errs = add_storm_groups(pd.read_csv(out / "sai_so_tho_chi_tiet.csv", parse_dates=["t0"]))
     for period, years in PERIODS.items():
         e = errs[errs.t0.dt.year.isin(list(years))]
         for tap, sub in {"wnp": e, "scs": e[e.in_scs], "vn": e[e.near_vn]}.items():
@@ -25,7 +29,7 @@ def main():
                 t = pd.concat([paired_diff(sub, a, b, unit=unit).assign(a=a, b=b) for a, b in PAIRS],
                               ignore_index=True)
                 t["p_holm"] = holm(t.p.where(t.lead_h.isin(KEY_LEADS)))
-                t.to_csv(OUT / f"so_sanh_cap{suffix}_{tap}_{period}.csv", index=False)
+                t.to_csv(out / f"so_sanh_cap{suffix}_{tap}_{period}.csv", index=False)
             k = t[t.lead_h.isin([24, 48, 72, 96, 120])]
             print(f"\n== {tap} {period} ==")
             print(k[["a", "b", "lead_h", "n", "n_bao", "diff_km", "ci_lo", "ci_hi", "p", "p_holm"]].round(3).to_string(index=False))

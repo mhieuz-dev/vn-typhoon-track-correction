@@ -14,11 +14,30 @@ def match_errors(tracks, storms):
     prev = bt.assign(time=bt.time + pd.Timedelta(hours=6))
     m = tr.merge(bt, on=["sid", "time"], suffixes=("", "_obs"))
     m = m.merge(prev, on=["sid", "time"], how="left", suffixes=("", "_prev"))
+    # trạng thái bão tại thời điểm kiểm tra, để lọc mẫu (còn là xoáy nhiệt đới, đủ cấp bão)
+    m = m.merge(storms[["sid", "time", "tc", "wind"]].rename(columns={"tc": "tc_obs", "wind": "wind_obs"}),
+                on=["sid", "time"], how="left")
     m["err_km"] = great_circle_km(m.lat, m.lon, m.lat_obs, m.lon_obs)
     m["along_km"], m["cross_km"] = along_cross_km(m.lat_prev, m.lon_prev, m.lat_obs, m.lon_obs, m.lat, m.lon)
     m["in_scs"] = in_scs(m.lat_obs, m.lon_obs)
     m["near_vn"] = near_vn(m.lat_obs, m.lon_obs)
-    return m[["model", "sid", "t0", "lead_h", "err_km", "along_km", "cross_km", "in_scs", "near_vn"]]
+    return m[["model", "sid", "t0", "lead_h", "err_km", "along_km", "cross_km", "in_scs", "near_vn",
+              "tc_obs", "wind_obs"]]
+
+
+MAU = ("tc", "tc34", "tatca")
+
+
+def chon_mau(errs, mau="tc"):
+    """Lọc điểm kiểm tra theo trạng thái bão lúc kiểm: "tc" còn là xoáy thuận nhiệt đới (mẫu chính),
+    "tc34" thêm gió từ 34 kt (gần cách Yamaguchi 2025 chấm bão có tên), "tatca" không lọc."""
+    if mau == "tc":
+        return errs[errs.tc_obs.astype(bool)]
+    if mau == "tc34":
+        return errs[errs.tc_obs.astype(bool) & (errs.wind_obs >= 34)]
+    if mau == "tatca":
+        return errs
+    raise ValueError(f"mẫu không hợp lệ: {mau}, chọn trong {MAU}")
 
 
 def homogeneous(errs, models):
