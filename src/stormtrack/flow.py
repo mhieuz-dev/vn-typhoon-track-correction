@@ -16,7 +16,13 @@ def _inside(ds, lat, lon, r):
         return False
     la, lo = ds.latitude.values, ds.longitude.values
     dlon = r / np.cos(np.radians(min(abs(lat) + r, 89.0)))
-    return la.min() <= lat - r and lat + r <= la.max() and lo.min() <= lon - dlon and lon + dlon <= lo.max()
+    # bất đẳng thức chặt: điểm nằm đúng mép làm nội suy song tuyến đọc hàng/cột kế tiếp ngoài mảng
+    return la.min() < lat - r and lat + r < la.max() and lo.min() < lon - dlon and lon + dlon < lo.max()
+
+
+def _lon(ds, lon):
+    """Đưa kinh độ về cùng quy ước với ô cắt (85-195): -178 thành 182."""
+    return lon + 360 if np.isfinite(lon) and lon < ds.longitude.values.min() else lon
 
 
 def _grid(ds):
@@ -34,6 +40,7 @@ def _layer_mean(ds, mask):
 
 def steering(ds, lat, lon, r_in=3.0, r_out=5.0):
     """Dòng dẫn (u, v) m/s: trung bình gió trên vành r_in-r_out độ cung quanh tâm, tầng 850-300 hPa."""
+    lon = _lon(ds, lon)
     if not _inside(ds, lat, lon, r_out):
         return np.array([np.nan, np.nan])
     glat, glon = _grid(ds)
@@ -43,6 +50,7 @@ def steering(ds, lat, lon, r_in=3.0, r_out=5.0):
 
 def shear(ds, lat, lon, r=5.0):
     """Đứt gió (u200 - u850, v200 - v850) trung bình trong r độ quanh tâm."""
+    lon = _lon(ds, lon)
     if not _inside(ds, lat, lon, r):
         return np.array([np.nan, np.nan])
     glat, glon = _grid(ds)
@@ -63,9 +71,30 @@ def _bilinear(field, lat_axis, lon_axis, lat, lon):
             + di * (1 - dj) * f[i0 + 1, j0] + di * dj * f[i0 + 1, j0 + 1])
 
 
+def disc_mean(ds, lat, lon, r=5.0, dr=0.5, n_az=24):
+    """Trung bình (u, v) trên đúng lưới cực của venti2, trọng số bán kính, tầng 850-300 hPa, không lọc sóng.
+    Bằng venti2 về toán học (trung bình trọn vòng triệt tiêu mọi sóng khác sóng 1); để ghim kết luận đó."""
+    lon = _lon(ds, lon)
+    if not _inside(ds, lat, lon, r):
+        return np.array([np.nan, np.nan])
+    radii = np.arange(dr, r + dr / 2, dr)
+    az = np.radians(np.arange(n_az) * 360 / n_az)
+    rr, aa = np.meshgrid(radii, az, indexing="ij")
+    plat, plon = lat + rr * np.cos(aa), lon + rr * np.sin(aa) / np.cos(np.radians(lat))
+    la, lo = ds.latitude.values, ds.longitude.values
+    w = np.broadcast_to(radii[:, None], rr.shape)
+    out = np.zeros(2)
+    for p, wp in WEIGHTS.items():
+        for k, c in enumerate(("u", "v")):
+            x = _bilinear(ds[c].sel(level=p).values, la, lo, plat, plon)
+            out[k] += wp * (x * w).sum() / w.sum()
+    return out
+
+
 def venti2(ds, lat, lon, r=5.0, dr=0.5, n_az=24):
     """Dòng thông gió Venti2 (u, v) m/s theo Liu 2026: không trừ vận tốc bão, đổi gió sang Vt, Vr quanh tâm,
     giữ sóng số 1 theo phương vị, dựng lại u, v, trung bình trọng số bán kính trong r độ, tầng 850-300 hPa."""
+    lon = _lon(ds, lon)
     if not _inside(ds, lat, lon, r):
         return np.array([np.nan, np.nan])
     radii = np.arange(dr, r + dr / 2, dr)
@@ -97,6 +126,7 @@ def venti2(ds, lat, lon, r=5.0, dr=0.5, n_az=24):
 
 def patch(ds, lat, lon, half_deg=5.0):
     """Ô (16, 21, 21) float32 theo thứ tự gfs.FIELDS, tâm là điểm lưới gần nhất; NaN ngoài ô cắt hoặc khi thiếu vị trí."""
+    lon = _lon(ds, lon)
     n = int(round(half_deg / 0.5))
     out = np.full((len(FIELDS), 2 * n + 1, 2 * n + 1), np.nan, dtype="float32")
     if not np.isfinite([lat, lon]).all():

@@ -89,3 +89,25 @@ def test_near_box_edge_returns_nan_not_error():
     # vành dòng dẫn bị cắt mất một phần cũng làm lệch trung bình, nên cũng phải NaN
     assert np.isnan(steering(ds, 58.0, 130.0)).all() and np.isnan(shear(ds, 58.0, 130.0)).all()
     assert np.isnan(venti2(ds, 20.0, 191.0)).all()
+
+
+def test_lat_exactly_on_box_edge_ring_no_index_error():
+    # minor 1: vòng 5 độ chạm đúng mép -5 thì nội suy đọc hàng 131 (ngoài mảng)
+    ds = _ds({p: 5.0 for p in LEVELS}, {p: -3.0 for p in LEVELS})
+    assert np.isnan(venti2(ds, 0.0, 130.0)).all()
+
+
+def test_negative_longitude_equals_east_longitude():
+    # minor 6: -178 là 182E, nằm trong ô 85-195
+    ds = _ds({p: 5.0 for p in LEVELS}, {p: -3.0 for p in LEVELS})
+    assert steering(ds, 20.0, -178.0) == pytest.approx(steering(ds, 20.0, 182.0))
+    assert venti2(ds, 20.0, -178.0) == pytest.approx(venti2(ds, 20.0, 182.0))
+
+
+def test_venti2_equals_radius_weighted_disc_mean():
+    # minor 4 (kết luận khoa học, ghim lại): trung bình trọn vòng tròn triệt tiêu mọi sóng khác sóng 1, nên Venti2
+    # không trừ vận tốc bão bằng đúng trung bình (u, v) trên đĩa có trọng số bán kính; không phải tín hiệu độc lập
+    rng = np.random.default_rng(0)
+    ds = _ds({p: rng.normal(size=GLAT.shape) for p in LEVELS}, {p: rng.normal(size=GLAT.shape) for p in LEVELS})
+    from stormtrack.flow import disc_mean
+    assert venti2(ds, *C) == pytest.approx(disc_mean(ds, *C), abs=1e-9)
