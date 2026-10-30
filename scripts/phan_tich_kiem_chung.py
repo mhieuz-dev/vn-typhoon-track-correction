@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from stormtrack.errors import holm, paired_diff
 from stormtrack.ibtracs import load_storms
-from stormtrack.kiem_chung import bang_so_sanh, ghep
+from stormtrack.kiem_chung import bang_so_sanh, ghep, sai_huong
 from stormtrack.lech_gio import motion
 from stormtrack.nhat_ky import read_csv_t0
 
@@ -30,11 +31,19 @@ def main():
     bt = pd.concat(rows).drop(columns="lead_h").rename(columns={"lead": "lead_h"}).assign(model="best")
     that = motion(bt[["model", "sid", "t0", "lead_h", "lat", "lon"]]).drop(columns="model")
     a = bang_so_sanh(m, mv)
-    b = bang_so_sanh(m, that)[["lead_h", "mae_huong_mv_pangu", "mae_huong_mv_gfs"]].rename(
-        columns={"mae_huong_mv_pangu": "mae_huong_that_pangu", "mae_huong_mv_gfs": "mae_huong_that_gfs"})
+    b = bang_so_sanh(m, that)[["lead_h", "n_mv", "mae_huong_mv_pangu", "mae_huong_mv_gfs"]].rename(
+        columns={"n_mv": "n_that", "mae_huong_mv_pangu": "mae_huong_that_pangu", "mae_huong_mv_gfs": "mae_huong_that_gfs"})
     t = a.merge(b, on="lead_h")
     t.to_csv(OUT / "kiem_chung_gio_pangu.csv", index=False)
     print(t.round(2).to_string(index=False))
+    # dòng dẫn Pangu trừ dòng dẫn GFS (độ, âm là dòng dẫn Pangu khớp hơn), kiểm định đổi dấu theo cơn bão;
+    # một họ 6 kiểm định (2 đích x 3 hạn) hiệu chỉnh Holm
+    kd = pd.concat([paired_diff(sai_huong(m, x), "pangu", "gfs").assign(dich=name)
+                    for name, x in (("chuyen_dong_pangu", mv), ("chuyen_dong_that", that))], ignore_index=True)
+    kd = kd.rename(columns={"mean_a": "mae_pangu", "mean_b": "mae_gfs", "diff_km": "hieu_do"})
+    kd["p_holm"] = holm(kd.p)
+    kd.to_csv(OUT / "kiem_chung_gio_pangu_kiem_dinh.csv", index=False)
+    print(kd.round(3).to_string(index=False))
 
 
 if __name__ == "__main__":
