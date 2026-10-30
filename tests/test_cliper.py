@@ -69,3 +69,20 @@ def test_min_wind_controls_development_sample():
     assert len(khop_cliper(weak, seasons=[2000], min_wind=0)) == 20
     with pytest.raises(ValueError):
         khop_cliper(weak, seasons=[2000], min_wind=34)
+
+
+def test_cliper_across_dateline():
+    rng = np.random.default_rng(4)
+    train = pd.concat([_storm(f"D{i}", rng.uniform(20, 30), rng.uniform(165, 178), rng.uniform(2, 8),
+                              rng.uniform(0, 4), wind=rng.uniform(35, 100)) for i in range(150)])
+    model = khop_cliper(train, seasons=[2000])
+    test = _storm("Y", 25.0, 176.0, 6.0, 2.0, season=2001)
+    fc = du_bao_cliper(model, bien_cliper(test, pd.DataFrame({"sid": ["Y"], "t0": [T0]}))).set_index("lead_h")
+    truth = test.set_index("time").loc[T0 + pd.Timedelta(hours=120)]
+    assert fc.loc[120, "lon"] > 180 and truth.lon > 180
+    assert great_circle_km(fc.loc[120, "lat"], fc.loc[120, "lon"], truth.lat, truth.lon) < 50
+
+
+def test_default_min_wind_is_paper_method():
+    import inspect
+    assert inspect.signature(khop_cliper).parameters["min_wind"].default == 0

@@ -69,9 +69,11 @@ def _chon_tien(X, y, alpha=0.05):
     return chosen
 
 
-def khop_cliper(storms, seasons, alpha=0.05, min_wind=34):
+def khop_cliper(storms, seasons, alpha=0.05, min_wind=0):
     """Khớp 20 phương trình trên các mốc 00/06/12/18 UTC của các mùa seasons mà điểm là xoáy thuận nhiệt đới, gió
     từ min_wind kt và có chuyển động 12 h trước. Khoảng 12 h thứ k chỉ dùng mẫu có đủ điểm best track từ t0 tới 12k h.
+    Mặc định min_wind=0 là cách bài gốc (mọi mốc xoáy thuận nhiệt đới, kể cả áp thấp). Chỉ chọn tiến, không loại
+    lùi; mốc thiếu gió bị bỏ.
     Trả {(giờ cuối khoảng, "e"/"n"): (số hạng đã chọn, hệ số [chặn, ...])}."""
     s = storms[storms.season.isin(list(seasons))]
     t = s[s.time.dt.hour.isin([0, 6, 12, 18]) & (s.time.dt.minute == 0) & s.tc.astype(bool) & (s.wind >= min_wind)]

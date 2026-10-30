@@ -34,7 +34,8 @@ def main():
     # bài gốc phát triển và kiểm trên mọi mốc xoáy thuận nhiệt đới, kể cả áp thấp (số ca Bảng 3: 2.946 ở 24 h)
     print("== mọi mốc xoáy thuận nhiệt đới (cách bài gốc) ==")
     chay(storms, 0)
-    print("== chỉ mốc gió từ 34 kt (tiêu chí mẫu của bài này) ==")
+    # mẫu kiểm ở đây chỉ gồm mốc từ 34 kt nên KHÔNG so trực tiếp được với Bảng 3 (mọi mốc); chỉ để tham khảo
+    print("== chỉ mốc gió từ 34 kt (mẫu kiểm khác Bảng 3, không so trực tiếp) ==")
     chay(storms, 34)
 
 
