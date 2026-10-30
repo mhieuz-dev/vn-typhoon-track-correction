@@ -68,8 +68,8 @@ def huan_luyen(mau, idx_train, cau_hinh, n_epoch, seed, tat, idx_danh_gia=None, 
     return m, log
 
 
-def chon_long(mau, train_mask, tat, luoi=LUOI_MANG, epoch_toi_da=EPOCH_TOI_DA, moc=MOC, dev=None):
-    """Cặp (cấu hình, epoch) có sai số great-circle trung bình nhỏ nhất gộp mọi mùa bỏ ra bên trong train (seed 0)."""
+def chon_long(mau, train_mask, tat, luoi=LUOI_MANG, epoch_toi_da=EPOCH_TOI_DA, moc=MOC, dev=None, seed=0):
+    """Cặp (cấu hình, epoch) có sai số great-circle trung bình nhỏ nhất gộp mọi mùa bỏ ra bên trong train."""
     mua = mau.khoa.season.to_numpy()
     rows = []
     for ch in luoi:
@@ -78,7 +78,7 @@ def chon_long(mau, train_mask, tat, luoi=LUOI_MANG, epoch_toi_da=EPOCH_TOI_DA, m
             tr_in = train_mask & (mua != s)
             te_in = np.where(train_mask & (mua == s))[0]
             n_te = int(mau.co_dich[te_in].sum())
-            m, log = huan_luyen(chuan_hoa(mau, tr_in), np.where(tr_in)[0], ch, epoch_toi_da, 0, tat,
+            m, log = huan_luyen(chuan_hoa(mau, tr_in), np.where(tr_in)[0], ch, epoch_toi_da, seed, tat,
                                 idx_danh_gia=te_in, moc=moc, dev=dev)
             for ep, e in log.items():
                 tong[ep] = tong.get(ep, 0.0) + e * n_te
@@ -105,11 +105,11 @@ def du_bao(models, mau, idx, ten, dev=None):
                          "sigma_km": np.sqrt(s2[i, j]) * DON_VI, "de_km": de[i, j], "dn_km": dn[i, j]})
 
 
-def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, **kw):
+def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, seed_chon=0, **kw):
     """Quỹ đạo của mạng (cột fold) và bảng lựa chọn theo fold cho thiết kế "loso" hoặc "thoi_gian"."""
     out, chon = [], []
     for name, tr, te in folds(mau.khoa, design):
-        c = chon_long(mau, tr, tat, dev=dev, **kw)
+        c = chon_long(mau, tr, tat, dev=dev, seed=seed_chon, **kw)
         mc = chuan_hoa(mau, tr)
         models = [huan_luyen(mc, np.where(tr)[0], c["cau_hinh"], c["n_epoch"], s, tat, dev=dev)[0] for s in seeds]
         out.append(du_bao(models, mc, np.where(te)[0], ten, dev=dev).assign(fold=name))

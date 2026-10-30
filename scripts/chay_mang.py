@@ -16,7 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 WP = ROOT / "du_lieu" / "ibtracs" / "wp.csv"
 OUT = ROOT / "ket_qua" / "mang"
 TAT = {"NET": (), "NET-anh": ("anh",), "NET-o": ("o",), "NET-dan": ("dan",), "NET-tan": ("tan",),
-       "NET-sst": ("sst",), "NET-qk": ("anh", "o", "dan", "tan", "sst")}
+       "NET-sst": ("sst",), "NET-mt": ("o", "dan"), "NET-qk": ("anh", "o", "dan", "tan", "sst"), "NET-s2": ()}
+# NET-s2: NET chạy lại với seed khác (chọn 5, huấn luyện 5-9) làm sàn nhiễu huấn luyện cho các hiệu ablation vài km;
+# GPU không tái lập từng bit (AdaptiveAvgPool2d lan ngược trên CUDA không tất định).
+SEED_KHAC = {"NET-s2": dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)}
 
 
 def tai_mau():
@@ -46,7 +49,8 @@ def main():
         tr, chon = chay_b6(mau, a.thiet_ke, dev=dev, du=a.bien_the == "TXTCr")
     else:
         from stormtrack.huan_luyen import chay_mang
-        tr, chon = chay_mang(mau, a.thiet_ke, tat=frozenset(TAT[a.bien_the]), ten=a.bien_the, dev=dev)
+        tr, chon = chay_mang(mau, a.thiet_ke, tat=frozenset(TAT[a.bien_the]), ten=a.bien_the, dev=dev,
+                             **SEED_KHAC.get(a.bien_the, {}))
     assert not (pd.DatetimeIndex(tr.t0).year >= 2026).any() and not tr.duplicated(["sid", "t0", "lead_h"]).any()
     assert len(tr) == int(np.isfinite(mau.pangu).all(axis=2)[np.any([te for _, _, te in folds(mau.khoa, a.thiet_ke)], axis=0)].sum())
     tr.assign(thiet_ke=a.thiet_ke).to_csv(OUT / f"quy_dao_{a.bien_the}_{a.thiet_ke}.csv", index=False)

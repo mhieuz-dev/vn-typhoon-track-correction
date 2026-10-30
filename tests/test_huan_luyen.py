@@ -82,3 +82,18 @@ def test_tu_choi_2026():
     m = _mau(mua=(2021, 2022, 2023, 2024, 2026))
     with pytest.raises(ValueError):
         chay_mang(m, "loso", seeds=(0,), dev=torch.device("cpu"), **NHO)
+
+
+def test_seed_chon_truyen_vao_chon_long(monkeypatch):
+    """NET-s2 (sàn nhiễu huấn luyện): seed chọn cấu hình bên trong phải đổi theo seed_chon, không cố định 0."""
+    import stormtrack.huan_luyen as H
+    goc, thay = H.huan_luyen, []
+
+    def ghi(mau, idx, ch, n_epoch, seed, tat, **kw):
+        thay.append(seed)
+        return goc(mau, idx, ch, n_epoch, seed, tat, **kw)
+
+    monkeypatch.setattr(H, "huan_luyen", ghi)
+    m = _mau(n_mua=3)
+    H.chay_mang(m, "thoi_gian", seeds=(7,), seed_chon=5, luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=2, moc=1)
+    assert set(thay) == {5, 7}
