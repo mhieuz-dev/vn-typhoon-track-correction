@@ -18,6 +18,9 @@ from stormtrack.nhat_ky import append_csv, done_t0, repair
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "du_lieu" / "moi_truong"
 LEADS = (0, 24, 48, 72, 96, 120)
+# khung cắt dữ liệu nền ở bước 2 (fetch_crop box): mất dấu sát mép là bão ra khỏi khung, không phải mô hình mất bão
+BOX_NEN = (0, 50, 95, 180)
+MEP_DEG = 3.0
 COLS = ["sid", "t0", "lead_h", "model", "vi_tri", "lat", "lon", "steer_u", "steer_v", "venti_u", "venti_v",
         "shear_u", "shear_v", "trang_thai"]
 
@@ -27,10 +30,19 @@ def positions(inits, tracks, lead_h):
     NaN giữ nguyên khi mô hình mất dấu."""
     if lead_h == 0:
         return pd.DataFrame({"sid": inits.sid.values, "t0": inits.t0.values, "lead_h": 0, "model": "best",
-                             "vi_tri": "best_t0", "lat": inits.lat0.values, "lon": inits.lon0.values})
+                             "vi_tri": "best_t0", "lat": inits.lat0.values, "lon": inits.lon0.values, "ly_do": "ok"})
+    keys = ["model", "sid", "t0"]
     tr = tracks[tracks.lead_h == lead_h].merge(inits[["sid", "t0"]], on=["sid", "t0"])
+    # vị trí hợp lệ cuối cùng trước hạn L, để biết mất dấu là do ra khỏi khung hay không
+    last = (tracks[(tracks.lead_h < lead_h) & tracks.lat.notna()].sort_values("lead_h")
+            .groupby(keys)[["lat", "lon"]].last().rename(columns={"lat": "lat_c", "lon": "lon_c"}))
+    tr = tr.merge(last, left_on=keys, right_index=True, how="left")
+    la0, la1, lo0, lo1 = BOX_NEN
+    sat_mep = ((tr.lat_c >= la1 - MEP_DEG) | (tr.lat_c <= la0 + MEP_DEG)
+               | (tr.lon_c >= lo1 - MEP_DEG) | (tr.lon_c <= lo0 + MEP_DEG))
+    ly_do = np.where(tr.lat.notna(), "ok", np.where(sat_mep, "ra_khoi_khung", "mat_dau"))
     return pd.DataFrame({"sid": tr.sid.values, "t0": tr.t0.values, "lead_h": lead_h, "model": tr.model.values,
-                         "vi_tri": tr.model.values, "lat": tr.lat.values, "lon": tr.lon.values})
+                         "vi_tri": tr.model.values, "lat": tr.lat.values, "lon": tr.lon.values, "ly_do": ly_do})
 
 
 def job(t0, inits, tracks, o_dir):
@@ -53,7 +65,7 @@ def _job(t0, inits, tracks, o_dir):
             if ds is None:
                 feat, st = [np.nan] * 6, "missing"
             elif not np.isfinite([r.lat, r.lon]).all():
-                feat, st = [np.nan] * 6, "mat_dau"
+                feat, st = [np.nan] * 6, r.ly_do
             else:
                 feat = [*steering(ds, r.lat, r.lon), *venti2(ds, r.lat, r.lon), *shear(ds, r.lat, r.lon)]
                 st = "ok" if np.isfinite(feat).all() else "ngoai_o"

@@ -47,3 +47,12 @@ def test_job_returns_none_on_unexpected_error(monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "fetch_fields", boom)
     assert mod.job(T0, INITS, TRACKS, tmp_path) == (T0, None)
 
+
+def test_positions_mark_storm_leaving_crop_box():
+    # review 29/10: 24 % ca "mất dấu" là bão ra khỏi khung cắt 0-50N, 95-180E của dữ liệu nền, không phải mô hình mất bão
+    mod = _load("tai_moi_truong")
+    tr = pd.DataFrame({"model": "PANG_v100", "sid": "S1", "t0": T0, "lead_h": [0, 6, 12, 18, 24],
+                       "lat": [44.0, 46.5, 48.75, np.nan, np.nan], "lon": [150.0, 152.0, 154.0, np.nan, np.nan]})
+    tr2 = tr.assign(model="GRAP_v100", lat=[18.0, 18.5, np.nan, np.nan, np.nan], lon=[130.0, 130.0, np.nan, np.nan, np.nan])
+    p = mod.positions(INITS, pd.concat([tr, tr2]), 24).set_index("model")
+    assert p.loc["PANG_v100", "ly_do"] == "ra_khoi_khung" and p.loc["GRAP_v100", "ly_do"] == "mat_dau"
