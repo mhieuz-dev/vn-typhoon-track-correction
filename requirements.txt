@@ -11,4 +11,6 @@ pyresample==1.35.0
 pytest==9.1.1
 requests==2.34.2
 satpy==0.60.0
+scipy==1.18.1
 xarray==2026.9.0
+xgboost-cpu==3.4.1
