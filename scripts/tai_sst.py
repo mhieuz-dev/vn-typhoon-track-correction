@@ -1,0 +1,57 @@
+"""SST OISST v2.1 quanh best track tại mọi t0 2021-2026 (ngày trước t0), bán kính 200 và 500 km. Xoá file gốc ngay."""
+import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+import pandas as pd
+import requests
+import xarray as xr
+
+from stormtrack.ibtracs import init_times, load_storms
+from stormtrack.nhat_ky import append_csv, done_t0
+from stormtrack.sst import sst_quanh, url_sst
+
+ROOT = Path(__file__).resolve().parents[1]
+WP = ROOT / "du_lieu" / "ibtracs" / "wp.csv"
+OUT = ROOT / "du_lieu" / "sst" / "sst_t0.csv"
+NAM = tuple(range(2021, 2027))
+
+
+def _tai(url, tmp):
+    r = requests.get(url, timeout=180)
+    if r.status_code == 404:   # vài tuần gần nhất chỉ có bản sơ bộ
+        url = url.removesuffix(".nc") + "_preliminary.nc"
+        r = requests.get(url, timeout=180)
+    r.raise_for_status()
+    p = Path(tmp) / Path(url).name
+    p.write_bytes(r.content)
+    return p
+
+
+def _ngay(p, rows):
+    """Đọc ở luồng chính: thư viện HDF5/netCDF không an toàn khi nhiều luồng cùng mở file."""
+    with xr.open_dataset(p) as ds:
+        da = ds.sst.isel(time=0, zlev=0).load()
+    p.unlink()
+    return pd.DataFrame([{"sid": s, "t0": t, "sst_r2": sst_quanh(da, la, lo, 200),
+                          "sst_r5": sst_quanh(da, la, lo, 500)} for s, t, la, lo in rows])
+
+
+def main():
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    inits = init_times(load_storms(WP, NAM))
+    xong = done_t0(OUT) if OUT.exists() else set()
+    con = inits[~inits.t0.isin(xong)]
+    nhom = {u: g[["sid", "t0", "lat0", "lon0"]].itertuples(index=False, name=None)
+            for u, g in con.groupby(con.t0.map(url_sst))}
+    print(f"{len(inits)} mẫu, còn {len(con)} mẫu, {len(nhom)} file", flush=True)
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(6) as ex:
+        futs = {ex.submit(_tai, u, tmp): u for u in nhom}
+        for i, f in enumerate(as_completed(futs), 1):
+            append_csv(OUT, _ngay(f.result(), list(nhom[futs[f]])))
+            if i % 50 == 0:
+                print(f"{i}/{len(nhom)} file", flush=True)
+
+
+if __name__ == "__main__":
+    main()
