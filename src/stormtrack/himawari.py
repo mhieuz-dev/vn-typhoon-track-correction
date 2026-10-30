@@ -30,6 +30,16 @@ def candidates(t0):
     return out
 
 
+def khung_label(t, sat=None):
+    """Nhãn khung đã dùng "YYYYmmddHHMM" + chữ số vệ tinh; nhận cả nhãn cũ 12 ký tự (ghi trước khi có vệ tinh dự
+    phòng, lúc đó luôn là vệ tinh chính theo ngày)."""
+    if isinstance(t, str):
+        if len(t) != 12:
+            return t
+        t = pd.to_datetime(t, format="%Y%m%d%H%M")
+    return f"{t:%Y%m%d%H%M}{(sat or sat_for(t))[-1]}"
+
+
 def slot_urls(t, segments, sat=None):
     sat = sat or sat_for(t)
     n = sat[-1]
@@ -70,6 +80,8 @@ def window(lat0, lon0, half_deg=5.12, margin=20):
     """(dòng đầu, dòng cuối, cột đầu, cột cuối) trên đĩa bao trọn ô cắt: tính từ mọi điểm biên vì lưới địa tĩnh
     cong, cột ở mép trên/dưới ô lệch khỏi cột ở vĩ độ tâm."""
     idx = _box_indices(lat0, lon0, half_deg)
+    if not idx:
+        return None
     cols, rows = [c for c, _ in idx], [r for _, r in idx]
     return (max(min(rows) - margin, 0), min(max(rows) + margin + 1, AREA.height),
             max(min(cols) - margin, 0), min(max(cols) + margin + 1, AREA.width))

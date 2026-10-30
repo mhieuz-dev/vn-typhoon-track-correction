@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from stormtrack.himawari import AREA, candidates, crop_bt, segments_for_box, slot_urls, window
+from stormtrack.himawari import AREA, candidates, crop_bt, khung_label, segments_for_box, slot_urls, window
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.nhat_ky import append_csv, done_t0
 
@@ -45,12 +45,31 @@ def _crops(paths, storms):
     da = sc["B13"]
     out = {}
     for sid, la, lo in storms:
-        r0, r1, c0, c1 = window(la, lo)
+        w = window(la, lo)
+        if w is None:
+            continue
+        r0, r1, c0, c1 = w
         bt = da[r0:r1, c0:c1].values
         lons, lats = AREA.get_lonlats(data_slice=(slice(r0, r1), slice(c0, c1)))
         lons, lats = np.where(np.isfinite(lons) & (np.abs(lons) < 1e30), lons, np.nan), np.where(np.abs(lats) < 1e30, lats, np.nan)
         out[sid] = crop_bt(bt, lons, lats, la, lo)
     return out
+
+
+def _frame(t, storms, tmp_root, s):
+    """{sid: (ô ảnh, nhãn khung)} cho mốc t, thử lần lượt các khung/vệ tinh; bão không có ảnh thì vắng mặt."""
+    segs = sorted({k for _, la, lo in storms for k in segments_for_box(la, lo)})
+    if not segs:
+        return {}
+    tmp = Path(tempfile.mkdtemp(dir=tmp_root))
+    try:
+        for tt, sat in candidates(t):
+            got = _download(tt, segs, tmp, s, sat)
+            if got:
+                return {sid: (img, khung_label(tt, sat)) for sid, img in _crops(got, storms).items()}
+        return {}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def job(t0, storms, tmp_root):
@@ -60,25 +79,21 @@ def job(t0, storms, tmp_root):
     dask.config.set(scheduler="synchronous")
     s = requests.Session()
     res = {sid: ([], [], []) for sid, _, _ in storms}
-    segs = sorted({k for _, la, lo in storms for k in segments_for_box(la, lo)})
+    nan_img = np.full((256, 256), np.nan, dtype="float16")
     for off in OFFSETS_H:
-        tmp = Path(tempfile.mkdtemp(dir=tmp_root))
         try:
-            got, used = None, ""
-            for t, sat in candidates(t0 + pd.Timedelta(hours=off)):
-                got = _download(t, segs, tmp, s, sat) if segs else None
-                if got:
-                    used = f"{t:%Y%m%d%H%M}{sat[-1]}"
-                    break
-            crops = _crops(got, storms) if got else {}
+            got = _frame(t0 + pd.Timedelta(hours=off), storms, tmp_root, s)
+            # thiếu một đoạn chỉ làm mất khung của bão cần đoạn đó: thử lại từng bão với đúng các đoạn của nó
+            if len(storms) > 1 and any(sid not in got for sid, _, _ in storms):
+                for st in storms:
+                    if st[0] not in got:
+                        got.update(_frame(t0 + pd.Timedelta(hours=off), [st], tmp_root, s))
         except Exception as e:
             # lỗi mạng hay lỗi đọc file: không ghi log để lần sau làm lại, không làm sập cả lượt chạy
             print(f"{t0}: {type(e).__name__}: {e}", flush=True)
             return t0, None
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
         for sid, _, _ in storms:
-            img = crops.get(sid, np.full((256, 256), np.nan, dtype="float16"))
+            img, used = got.get(sid, (nan_img, ""))
             res[sid][0].append(img)
             res[sid][1].append(used)
             res[sid][2].append(float(np.isnan(img.astype("float32")).mean()))

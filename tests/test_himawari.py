@@ -121,3 +121,26 @@ def test_himawari_job_returns_none_on_unexpected_error(monkeypatch, tmp_path):
     monkeypatch.setattr(mod, "_download", boom)
     t0 = pd.Timestamp("2024-09-04 00:00")
     assert mod.job(t0, [("S1", 18.0, 120.0)], tmp_path) == (t0, None)
+
+
+def test_window_none_when_storm_off_disk():
+    # minor 2: bão nằm hẳn ngoài đĩa thì không có điểm nào, min([]) làm sập cả t0
+    assert window(20.0, 300.0) is None
+
+
+def test_khung_label_always_has_satellite():
+    # minor 8: log cũ ghi khung 12 ký tự (không có vệ tinh), log mới 13 ký tự
+    from stormtrack.himawari import khung_label
+    assert khung_label(pd.Timestamp("2024-09-03 23:50"), "noaa-himawari9") == "2024090323509"
+    assert khung_label("202109031750") == "2021090317508"
+
+
+def test_per_storm_fallback_when_union_segment_missing(monkeypatch, tmp_path):
+    # minor 10: tải chung các đoạn cho mọi bão; thiếu một đoạn chỉ bão cần đoạn đó mất khung
+    mod = _load_script()
+    monkeypatch.setattr(mod, "segments_for_box", lambda la, lo: [3, 4] if la < 20 else [4, 5])
+    monkeypatch.setattr(mod, "_download", lambda t, segs, tmp, s, sat: None if 5 in segs else ["f"])
+    monkeypatch.setattr(mod, "_crops", lambda paths, storms: {sid: np.zeros((256, 256), "float16") for sid, _, _ in storms})
+    t0 = pd.Timestamp("2024-09-04 00:00")
+    _, res = mod.job(t0, [("A", 15.0, 120.0), ("B", 25.0, 120.0)], tmp_path)
+    assert res["A"][1] == ["2024090317509", "2024090320509", "2024090323509"] and res["B"][1] == [""] * 3
