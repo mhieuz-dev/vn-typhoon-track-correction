@@ -78,3 +78,51 @@ def test_server_error_is_retryable_not_missing(monkeypatch):
     monkeypatch.setattr(requests.Session, "get", lambda self, url, **kw: R())
     with pytest.raises(requests.RequestException):
         fetch_fields(pd.Timestamp("2024-10-01 00:00"), 24)
+
+
+def _grib_message(short="u", level=850, lon0=0.0):
+    import eccodes
+    h = eccodes.codes_grib_new_from_samples("regular_ll_pl_grib2")
+    for k, v in [("Ni", 720), ("Nj", 361), ("latitudeOfFirstGridPointInDegrees", 90.0),
+                 ("longitudeOfFirstGridPointInDegrees", lon0), ("latitudeOfLastGridPointInDegrees", -90.0),
+                 ("longitudeOfLastGridPointInDegrees", lon0 + 359.5), ("iDirectionIncrementInDegrees", 0.5),
+                 ("jDirectionIncrementInDegrees", 0.5), ("shortName", short), ("level", level)]:
+        eccodes.codes_set(h, k, v)
+    eccodes.codes_set_values(h, np.zeros(720 * 361))
+    msg = eccodes.codes_get_message(h)
+    eccodes.codes_release(h)
+    return msg
+
+
+def test_decoded_message_must_match_requested_field(monkeypatch):
+    # minor 3: nếu máy chủ bỏ qua Range, content[off:] là bản ghi đầu file; phải so tên trường và mực
+    idx = "1:0:d=2024100100:UGRD:850 mb:24 hour fcst:\n"
+    msg = _grib_message(short="t", level=850)
+
+    class R:
+        def __init__(self, status, text="", content=b""):
+            self.status_code, self.text, self.content = status, text, content
+
+    def get(self, url, headers=None, **kw):
+        return R(200, idx) if url.endswith(".idx") else R(206, content=msg)
+
+    monkeypatch.setattr(requests.Session, "get", get)
+    monkeypatch.setattr(gfs, "FIELDS", (("u", 850),))
+    monkeypatch.setattr(gfs, "LEVELS", (850,))
+    monkeypatch.setattr(gfs, "LEVELS_R", ())
+    with pytest.raises(ValueError):
+        fetch_fields(pd.Timestamp("2024-10-01 00:00"), 24)
+
+
+def test_full_body_200_for_range_request_rejected(monkeypatch):
+    idx = "1:0:d=2024100100:UGRD:850 mb:24 hour fcst:\n"
+
+    class R:
+        def __init__(self, status, text="", content=b""):
+            self.status_code, self.text, self.content = status, text, content
+
+    monkeypatch.setattr(requests.Session, "get",
+                        lambda self, url, headers=None, **kw: R(200, idx) if url.endswith(".idx") else R(200, content=_grib_message()))
+    monkeypatch.setattr(gfs, "FIELDS", (("u", 850),))
+    with pytest.raises(ValueError):
+        fetch_fields(pd.Timestamp("2024-10-01 00:00"), 24)

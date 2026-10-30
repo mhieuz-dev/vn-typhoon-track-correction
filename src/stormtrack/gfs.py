@@ -74,19 +74,28 @@ def fetch_fields(t0, lead_h, box=(-5, 60, 85, 195), session=None):
     for a, b, parts in _ranges(recs, keys):
         resp = s.get(url, headers={"Range": f"bytes={a}-{'' if b is None else b}"}, timeout=120)
         _raise_if_retryable(resp)
-        if resp.status_code not in (200, 206):
+        if resp.status_code == 200:
+            # máy chủ bỏ qua Range trả cả file: content[off:] sẽ là bản ghi đầu file, không phải trường cần
+            raise ValueError(f"{url}: máy chủ không trả theo khoảng byte (200 thay vì 206)")
+        if resp.status_code != 206:
             return None
         for key, off, n in parts:
             h = eccodes.codes_new_from_message(resp.content[off:None if n is None else off + n])
             try:
-                ni, nj = eccodes.codes_get(h, "Ni"), eccodes.codes_get(h, "Nj")
-                first_lat = eccodes.codes_get(h, "latitudeOfFirstGridPointInDegrees")
-                vals = eccodes.codes_get_values(h).reshape(nj, ni)
+                g = {k: eccodes.codes_get(h, k) for k in ("shortName", "level", "Ni", "Nj",
+                                                            "latitudeOfFirstGridPointInDegrees",
+                                                            "longitudeOfFirstGridPointInDegrees",
+                                                            "iDirectionIncrementInDegrees", "jDirectionIncrementInDegrees")}
+                vals = eccodes.codes_get_values(h).reshape(g["Nj"], g["Ni"])
             finally:
                 eccodes.codes_release(h)
+            c, p = keys[key]
+            if (g["shortName"], g["level"]) != (c, p):
+                raise ValueError(f"{url} {key}: giải ra {g['shortName']} {g['level']} thay vì {c} {p}")
             # lưới 0,5 độ toàn cầu, bắt đầu từ 90N, lon 0; khác thì cắt sai toàn bộ
-            if (ni, nj, first_lat) != (720, 361, 90.0):
-                raise ValueError(f"{url} {key}: lưới lạ {ni}x{nj} từ {first_lat}")
+            if (g["Ni"], g["Nj"], g["latitudeOfFirstGridPointInDegrees"], g["longitudeOfFirstGridPointInDegrees"],
+                    g["iDirectionIncrementInDegrees"], g["jDirectionIncrementInDegrees"]) != (720, 361, 90.0, 0.0, 0.5, 0.5):
+                raise ValueError(f"{url} {key}: lưới lạ {g}")
             grids[keys[key]] = vals
     lat = np.arange(90, -90.25, -0.5)
     lon = np.arange(0, 360, 0.5)
