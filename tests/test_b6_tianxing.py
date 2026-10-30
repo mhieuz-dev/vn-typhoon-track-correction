@@ -52,3 +52,23 @@ def test_chay_b6_mau_nho():
     tr, chon = chay_b6(m, "thoi_gian", dev=torch.device("cpu"), **NHO)
     assert (tr.model == "TXTC").all() and not tr.duplicated(["sid", "t0", "lead_h"]).any()
     assert tr.lon.between(0, 360).all() and len(chon) == 1 and chon.n_epoch.iloc[0] in (1, 2) and chon.lr.iloc[0] in (1.5e-4, 1e-3)
+
+
+def test_ban_du_cong_vi_tri_pangu():
+    """TXTCr: đầu ra lon, lat = đầu ra mạng gốc + vị trí Pangu chuẩn hoá (hạn 24-120 h); kênh cường độ giữ nguyên."""
+    m = _mau()
+    mc = chuan_hoa(m, np.ones(30, bool))
+    x = dau_vao_b6(m, mc, np.arange(4), torch.device("cpu"))
+    torch.manual_seed(0)
+    goc = tao_mang_b6(x["factors"].shape[1]).eval()
+    du = tao_mang_b6(x["factors"].shape[1], du=True).eval()
+    du.m.load_state_dict(goc.state_dict())
+    p = torch.stack([x["pred_lons"], x["pred_lats"]], 2)[:, 1:]
+    a, b = goc(**x), du(**x)
+    assert torch.allclose(b[..., 2:], a[..., 2:] + p) and torch.equal(b[..., :2], a[..., :2])
+
+
+def test_chay_b6_du_ten_txtcr():
+    m = _mau(n_mua=4)
+    tr, _ = chay_b6(m, "thoi_gian", dev=torch.device("cpu"), du=True, **NHO)
+    assert (tr.model == "TXTCr").all()

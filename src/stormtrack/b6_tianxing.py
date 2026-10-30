@@ -34,8 +34,24 @@ def giai_lonlat(a, b):
     return wrap_lon(np.asarray(a) * LON_DL + LON_TB), np.asarray(b) * LAT_DL + LAT_TB
 
 
-def tao_mang_b6(factor_dim):
-    return CyclonePredictionModel(field_dim=16, image_dim=1, factor_dim=factor_dim, use_field=True)
+class _BanDu(torch.nn.Module):
+    """TXTCr: cộng vị trí Pangu chuẩn hoá vào kênh lon, lat của mạng gốc. Lớp cuối của code công bố là
+    fc2(cat[đặc trưng, quỹ đạo Pangu]) nên phải tự học ánh xạ đồng nhất; trên khoảng 900 mẫu nó học thuộc vị trí tuyệt
+    đối (mùa 2025: train 110 km, test 271 km so với Pangu 152,6 km) còn bản dư về ngang Pangu (148,9 km)."""
+
+    def __init__(self, m):
+        super().__init__()
+        self.m = m
+
+    def forward(self, **k):
+        y = self.m(**k)
+        p = torch.stack([k["pred_lons"], k["pred_lats"]], 2)[:, 1:]
+        return torch.cat([y[..., :2], y[..., 2:] + p], 2)
+
+
+def tao_mang_b6(factor_dim, du=False):
+    net = CyclonePredictionModel(field_dim=16, image_dim=1, factor_dim=factor_dim, use_field=True)
+    return _BanDu(net) if du else net
 
 
 def _quy_dao_vao(mau, idx):
@@ -71,11 +87,11 @@ def mat_mat_b6(out, dich, co):
     return 10 * d.sum() / w.sum().clamp(min=1)
 
 
-def _train(mau, mc, idx_tr, n_epoch, seed, dev, idx_dg=None, moc=EPOCHS, lr=1.5e-4):
+def _train(mau, mc, idx_tr, n_epoch, seed, dev, idx_dg=None, moc=EPOCHS, lr=1.5e-4, du=False):
     from adabelief_pytorch import AdaBelief
     dat_seed(seed)
     x = dau_vao_b6(mau, mc, idx_tr, dev)
-    net = tao_mang_b6(x["factors"].shape[1]).to(dev)
+    net = tao_mang_b6(x["factors"].shape[1], du).to(dev)
     opt = AdaBelief(net.parameters(), lr=lr, eps=1e-16, betas=(0.9, 0.999), weight_decouple=True,
                     print_change_log=False)
     sch = torch.optim.lr_scheduler.StepLR(opt, step_size=2, gamma=0.7)
@@ -125,8 +141,8 @@ def _sai_so(mau, idx, p):
     return great_circle_km(la[co], lo[co], tla[co], tlo[co])
 
 
-def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None):
-    """Quỹ đạo TXTC (cột fold) và bảng (lr, số epoch) đã chọn theo fold."""
+def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=False):
+    """Quỹ đạo TXTC, hoặc TXTCr khi du (cột fold), và bảng (lr, số epoch) đã chọn theo fold."""
     dev = dev or torch.device("cpu")
     mua = mau.khoa.season.to_numpy()
     out, chon = [], []
@@ -137,19 +153,19 @@ def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None):
             n_te = int(mau.co_dich[te_in].sum())
             mc_in = chuan_hoa(mau, tr_in)
             for lr in lrs:
-                _, log = _train(mau, mc_in, np.where(tr_in)[0], max(epochs), 0, dev, te_in, epochs, lr)
+                _, log = _train(mau, mc_in, np.where(tr_in)[0], max(epochs), 0, dev, te_in, epochs, lr, du)
                 for ep in epochs:
                     tong[lr, ep] += log[ep] * n_te
             dem += n_te
         lr, n_ep = min(tong, key=tong.get)
         mc = chuan_hoa(mau, tr)
-        nets = [_train(mau, mc, np.where(tr)[0], n_ep, s, dev, lr=lr)[0] for s in seeds]
+        nets = [_train(mau, mc, np.where(tr)[0], n_ep, s, dev, lr=lr, du=du)[0] for s in seeds]
         idx = np.where(te)[0]
         la, lo = _trung_binh(_du_doan(nets, mau, mc, idx, dev))
         ok = np.isfinite(mau.pangu[idx]).all(axis=2)
         i, j = np.nonzero(ok)
         k = mau.khoa.iloc[idx[i]]
-        out.append(pd.DataFrame({"model": "TXTC", "sid": k.sid.values, "t0": k.t0.values,
+        out.append(pd.DataFrame({"model": "TXTCr" if du else "TXTC", "sid": k.sid.values, "t0": k.t0.values,
                                  "lead_h": np.asarray(LEADS)[j], "lat": la[i, j], "lon": lo[i, j], "fold": name}))
         chon.append({"fold": name, "lr": lr, "n_epoch": n_ep, "err_trong": tong[lr, n_ep] / dem, "n_train": int(tr.sum()),
                      "n_tham_so": sum(p.numel() for p in nets[0].parameters())})

@@ -1,7 +1,7 @@
-"""Bảng bước 5: mạng đề xuất (NET) so với Pangu thô, B2 (CONS), B5 (XGB), B6 (TXTC); ablation RQ3 (mỗi biến thể
+"""Bảng bước 5: mạng đề xuất (NET) so với Pangu thô, B2 (CONS), B5 (XGB), B6 (TXTC, code công bố) và B6r (TXTCr, thêm đầu ra dư); ablation RQ3 (mỗi biến thể
 NET-* trừ NET); hiệu chuẩn độ lệch chuẩn dự báo của NET. Mẫu chấm "tc", đồng nhất trên mọi phương pháp đã chạy.
 
-Họ Holm chốt trước: "mang" = NET trừ 4 mốc x 5 hạn = 20 kiểm định; "ablation" = 6 biến thể trừ NET x 5 hạn = 30."""
+Họ Holm chốt trước: "mang" = NET trừ 5 mốc x 5 hạn = 25 kiểm định; "ablation" = 6 biến thể trừ NET x 5 hạn = 30."""
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +14,7 @@ from stormtrack.ibtracs import load_storms
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "ket_qua" / "mang"
 COLS = ["model", "sid", "t0", "lead_h", "lat", "lon"]
-MOC = ("PANG_v100", "CONS", "XGB", "TXTC")
+MOC = ("PANG_v100", "CONS", "XGB", "TXTC", "TXTCr")
 ABLATION = ("NET-anh", "NET-o", "NET-dan", "NET-tan", "NET-sst", "NET-qk")
 CAP_MANG = tuple(("NET", b) for b in MOC)
 

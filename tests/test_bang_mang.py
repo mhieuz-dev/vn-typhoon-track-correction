@@ -14,12 +14,12 @@ def _t(caps):
                          for i, (a, b) in enumerate(caps) for L in (24, 48, 72, 96, 120)])
 
 
-def test_ho_holm_mang_20_va_ablation_30():
+def test_ho_holm_mang_25_va_ablation_30():
     abl = ["NET-anh", "NET-o", "NET-dan", "NET-tan", "NET-sst", "NET-qk"]
-    caps = cap_so_sanh(["PANG_v100", "CONS", "XGB", "TXTC", "NET", *abl])
+    caps = cap_so_sanh(["PANG_v100", "CONS", "XGB", "TXTC", "TXTCr", "NET", *abl])
     t = them_ho(_t(caps))
-    assert (t.ho == "mang").sum() == 20 and (t.ho == "ablation").sum() == 30
-    assert set(t[t.ho == "mang"].b) == {"PANG_v100", "CONS", "XGB", "TXTC"} and (t[t.ho == "mang"].a == "NET").all()
+    assert (t.ho == "mang").sum() == 25 and (t.ho == "ablation").sum() == 30
+    assert set(t[t.ho == "mang"].b) == {"PANG_v100", "CONS", "XGB", "TXTC", "TXTCr"} and (t[t.ho == "mang"].a == "NET").all()
     assert (t[t.ho == "ablation"].b == "NET").all()
     # Holm trong họ: p nhỏ nhất của họ ablation nhân đúng 30
     g = t[t.ho == "ablation"]
