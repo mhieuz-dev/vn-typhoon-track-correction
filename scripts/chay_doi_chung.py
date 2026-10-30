@@ -11,7 +11,7 @@ from stormtrack.doi_chung import consensus, lech_tb, sai_lech_km, tru_lech, vung
 from stormtrack.fetch import MODELS
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.nhat_ky import read_csv_t0
-from stormtrack.xgb_hieu_chinh import chay_xgb
+from stormtrack.xgb_hieu_chinh import X_COLS_G, chay_xgb
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "ket_qua" / "doi_chung"
@@ -64,6 +64,10 @@ def main():
         parts.append(pd.concat([fixed, bias, xgb_tr], ignore_index=True).assign(thiet_ke=design))
         bangs_b3.append(bang_b3.assign(thiet_ke=design))
         sels.append(sel.assign(thiet_ke=design))
+    # độ nhạy: XGBoost có đặc trưng GraphCast, chỉ trên 2022-2025 (mùa có GraphCast), bỏ một mùa trong 4 mùa đó
+    xg, sel = chay_xgb(bang[bang.season >= 2022], "loso", cols=X_COLS_G)
+    parts.append(xg.assign(model="XGB_G", thiet_ke="loso"))
+    sels.append(sel.assign(thiet_ke="loso_g_2022-2025"))
     out = pd.concat(parts, ignore_index=True)
     assert them_mua(out, storms).season.isin(SEASONS).all(), "có mẫu ngoài 2021-2025"
     loso = out[out.thiet_ke == "loso"]
