@@ -66,3 +66,15 @@ def test_merge_adjacent_records_into_one_request():
     assert len(groups) == 1
     (a, b, parts), = groups
     assert [p[0] for p in parts] == ["UGRD:850 mb", "VGRD:850 mb"] and parts[0][1] == 0 and b > a
+
+
+def test_server_error_is_retryable_not_missing(monkeypatch):
+    # review 29/10: một 503 SlowDown của S3 đang thành "missing" vĩnh viễn; phải báo lỗi để t0 được làm lại
+    class R:
+        status_code = 503
+        text = ""
+        content = b""
+
+    monkeypatch.setattr(requests.Session, "get", lambda self, url, **kw: R())
+    with pytest.raises(requests.RequestException):
+        fetch_fields(pd.Timestamp("2024-10-01 00:00"), 24)

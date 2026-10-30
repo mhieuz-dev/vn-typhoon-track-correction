@@ -35,3 +35,15 @@ def test_positions_lost_track_stays_nan():
     # GraphCast mất dấu ở 24 h: giữ NaN, không mượn vị trí mô hình khác
     p = _load("tai_moi_truong").positions(INITS, TRACKS, 24).set_index("model")
     assert np.isnan(p.loc["GRAP_v100", "lat"]) and np.isnan(p.loc["GRAP_v100", "lon"])
+
+
+def test_job_returns_none_on_unexpected_error(monkeypatch, tmp_path):
+    # review 29/10: lỗi giải mã hay kiểm giá trị làm sập cả lượt chạy và bỏ kết quả của các t0 khác
+    mod = _load("tai_moi_truong")
+
+    def boom(*a, **k):
+        raise ValueError("lưới lạ")
+
+    monkeypatch.setattr(mod, "fetch_fields", boom)
+    assert mod.job(T0, INITS, TRACKS, tmp_path) == (T0, None)
+

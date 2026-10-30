@@ -27,6 +27,8 @@ def _download(t, segs, tmp, s, sat):
     paths = []
     for url in slot_urls(t, segs, sat):
         r = s.get(url, timeout=120)
+        if r.status_code == 429 or r.status_code >= 500:
+            raise requests.HTTPError(f"{r.status_code} tạm thời")
         if r.status_code != 200 or len(r.content) < MIN_BYTES:
             return None
         p = tmp / Path(url).name.removesuffix(".bz2")
@@ -69,7 +71,9 @@ def job(t0, storms, tmp_root):
                     used = f"{t:%Y%m%d%H%M}{sat[-1]}"
                     break
             crops = _crops(got, storms) if got else {}
-        except requests.RequestException:
+        except Exception as e:
+            # lỗi mạng hay lỗi đọc file: không ghi log để lần sau làm lại, không làm sập cả lượt chạy
+            print(f"{t0}: {type(e).__name__}: {e}", flush=True)
             return t0, None
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

@@ -9,12 +9,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import requests
 
 from stormtrack.flow import patch, shear, steering, venti2
 from stormtrack.gfs import fetch_fields
 from stormtrack.ibtracs import init_times, load_storms
-from stormtrack.nhat_ky import append_csv, done_t0
+from stormtrack.nhat_ky import append_csv, done_t0, repair
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "du_lieu" / "moi_truong"
@@ -35,16 +34,21 @@ def positions(inits, tracks, lead_h):
 
 
 def job(t0, inits, tracks, o_dir):
-    """Trả (t0, None) khi lỗi mạng để t0 không vào log và được làm lại ở lần chạy sau."""
+    """Trả (t0, None) khi có lỗi (mạng, giải mã, kiểm giá trị) để t0 không vào log và được làm lại ở lần sau."""
+    try:
+        return _job(t0, inits, tracks, o_dir)
+    except Exception as e:
+        print(f"{t0}: {type(e).__name__}: {e}", flush=True)
+        return t0, None
+
+
+def _job(t0, inits, tracks, o_dir):
     rows, patches = [], {}
     for lead in LEADS:
         pos = positions(inits, tracks, lead)
         if pos.empty:
             continue
-        try:
-            ds = fetch_fields(t0, lead)
-        except requests.RequestException:
-            return t0, None
+        ds = fetch_fields(t0, lead)
         for r in pos.itertuples():
             if ds is None:
                 feat, st = [np.nan] * 6, "missing"
@@ -71,6 +75,7 @@ def main():
     log, out = OUT / "log.csv", OUT / "dac_trung.csv"
     inits = init_times(load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027)))
     tracks = pd.read_csv(ROOT / "ket_qua" / "quy_dao_nen.csv", parse_dates=["t0"])
+    repair(out, log)
     done = done_t0(log)
     todo = [t for t in sorted(inits.t0.unique()) if pd.Timestamp(t) not in done]
     if args.gioi_han:

@@ -50,11 +50,18 @@ def _crop(arr, lat, lon, box):
     return arr[..., ri, :][..., ci], lat[ri], want
 
 
+def _raise_if_retryable(r):
+    """429 và 5xx (S3 SlowDown, lỗi máy chủ) là lỗi tạm: báo lỗi để t0 không bị ghi "missing" vĩnh viễn."""
+    if r.status_code == 429 or r.status_code >= 500:
+        raise requests.HTTPError(f"{r.status_code} tạm thời", response=r)
+
+
 def fetch_fields(t0, lead_h, box=(-5, 60, 85, 195), session=None):
     """Dataset u, v (level, latitude, longitude) m/s và r (level_r, ...) %; None khi thiếu file hoặc trường."""
     s = session or requests.Session()
     for url in gfs_urls(t0, lead_h):
         r = s.get(url + ".idx", timeout=60)
+        _raise_if_retryable(r)
         if r.status_code == 200:
             break
     else:
@@ -66,6 +73,7 @@ def fetch_fields(t0, lead_h, box=(-5, 60, 85, 195), session=None):
     grids = {}
     for a, b, parts in _ranges(recs, keys):
         resp = s.get(url, headers={"Range": f"bytes={a}-{'' if b is None else b}"}, timeout=120)
+        _raise_if_retryable(resp)
         if resp.status_code not in (200, 206):
             return None
         for key, off, n in parts:

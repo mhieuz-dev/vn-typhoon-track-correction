@@ -22,3 +22,15 @@ def read_csv_t0(path):
 def done_t0(path):
     path = Path(path)
     return set(read_csv_t0(path).t0) if path.exists() else set()
+
+
+def repair(data_path, log_path):
+    """Sửa file dữ liệu sau khi tiến trình bị tắt giữa chừng: chỉ giữ dòng có t0 đã vào log (dữ liệu ghi trước log),
+    bỏ dòng trùng và dòng cụt."""
+    data_path = Path(data_path)
+    if not data_path.exists():
+        return
+    d = pd.read_csv(data_path, engine="python", on_bad_lines="skip")
+    d["t0"] = pd.to_datetime(d.t0, format="mixed", errors="coerce")
+    d = d[d.t0.isin(done_t0(log_path))].drop_duplicates(keep="last")
+    d.to_csv(data_path, index=False, date_format=DATE_FMT)

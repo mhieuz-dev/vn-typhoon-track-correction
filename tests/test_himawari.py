@@ -95,3 +95,29 @@ def test_tiny_segment_counts_as_missing(tmp_path):
             return R()
 
     assert _load_script()._download(pd.Timestamp("2024-11-10 23:50"), [3], tmp_path, S(), "noaa-himawari9") is None
+
+
+def test_server_error_on_segment_is_retryable(tmp_path):
+    import requests
+
+    class R:
+        status_code = 503
+        content = b""
+
+    class S:
+        def get(self, url, timeout=None):
+            return R()
+
+    with pytest.raises(requests.RequestException):
+        _load_script()._download(pd.Timestamp("2024-11-10 23:50"), [3], tmp_path, S(), "noaa-himawari9")
+
+
+def test_himawari_job_returns_none_on_unexpected_error(monkeypatch, tmp_path):
+    mod = _load_script()
+
+    def boom(*a, **k):
+        raise ValueError("bz2 hỏng")
+
+    monkeypatch.setattr(mod, "_download", boom)
+    t0 = pd.Timestamp("2024-09-04 00:00")
+    assert mod.job(t0, [("S1", 18.0, 120.0)], tmp_path) == (t0, None)
