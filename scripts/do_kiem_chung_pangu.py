@@ -22,6 +22,12 @@ def chunk_mb(t0, model="PANG_v100"):
     """MB nén phải tải để có u, v ở LEVELS và LEADS (cộng các khối khác nhau chứa chúng)."""
     with fsspec.open(forecast_url(model, t0), block_size=2**20).open() as f, h5py.File(f, "r") as h:
         lev = list(h["level"][:])
+        # ước tính dựa trên bố cục (time 6 giờ từ f000, level, lat, lon toàn cầu); sai bố cục thì dừng, không đoán
+        hours = (h["time"][:] - h["time"][0]) / (h["time"][1] - h["time"][0]) * 6
+        for v in ("u", "v"):
+            assert h[v].shape[0] >= max(LEADS) // 6 + 1 and h[v].shape[1:] == (len(lev), 721, 1440), h[v].shape
+        assert list(hours[:max(LEADS) // 6 + 1]) == list(range(0, max(LEADS) + 1, 6)), hours[:5]
+        assert set(LEVELS) <= set(lev), lev
         seen, tot = set(), 0
         for v in ("u", "v"):
             for lead in LEADS:
