@@ -1,0 +1,54 @@
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from stormtrack.b6_tianxing import (SHA256_GOC, chay_b6, chuan_lonlat, dau_vao_b6, giai_lonlat, mat_mat_b6,
+                                    tao_mang_b6)
+from stormtrack.mau_mang import chuan_hoa
+from test_huan_luyen import _mau
+
+NHO = dict(epochs=(1, 2), seeds=(0,), lrs=(1.5e-4, 1e-3))
+
+
+def test_ma_nguon_trung_goc():
+    p = Path(__file__).resolve().parents[1] / "src" / "stormtrack" / "tianxing" / "cyclone_model.py"
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == SHA256_GOC
+
+
+def test_forward_kich_thuoc_minh():
+    m = _mau()
+    mc = chuan_hoa(m, np.ones(30, bool))
+    x = dau_vao_b6(m, mc, np.arange(4), torch.device("cpu"))
+    assert x["images"].shape == (4, 1, 101, 101) and x["fields"].shape == (4, 6, 16, 21, 21)
+    assert x["pred_lons"].shape == (4, 6) and torch.isfinite(x["pred_lons"]).all()
+    net = tao_mang_b6(x["factors"].shape[1]).eval()
+    assert net(**x).shape == (4, 5, 4)
+
+
+def test_doi_chuan_hoa_hai_chieu():
+    lat, lon = np.array([5.0, 19.0, 40.0]), np.array([105.0, 179.9, 200.0])
+    a, b = chuan_lonlat(lon, lat)
+    lo2, la2 = giai_lonlat(a, b)
+    np.testing.assert_allclose(lo2, lon), np.testing.assert_allclose(la2, lat)
+
+
+def test_mat_na_bo_han_khong_dich_va_cuong_do():
+    out = torch.zeros(2, 5, 4)
+    dich = torch.ones(2, 5, 2)
+    co = torch.ones(2, 5, dtype=torch.bool)
+    co[:, 1] = False
+    a = mat_mat_b6(out, dich, co)
+    out2 = out.clone()
+    out2[:, 1, 2:] = 9.0       # hạn không có đích
+    out2[:, :, :2] = 9.0       # kênh cường độ: không có nhãn trong mẫu của mình
+    assert torch.equal(a, mat_mat_b6(out2, dich, co)) and a > 0
+
+
+def test_chay_b6_mau_nho():
+    m = _mau(n_mua=4)
+    tr, chon = chay_b6(m, "thoi_gian", dev=torch.device("cpu"), **NHO)
+    assert (tr.model == "TXTC").all() and not tr.duplicated(["sid", "t0", "lead_h"]).any()
+    assert tr.lon.between(0, 360).all() and len(chon) == 1 and chon.n_epoch.iloc[0] in (1, 2) and chon.lr.iloc[0] in (1.5e-4, 1e-3)
