@@ -56,3 +56,30 @@ def test_positions_mark_storm_leaving_crop_box():
     tr2 = tr.assign(model="GRAP_v100", lat=[18.0, 18.5, np.nan, np.nan, np.nan], lon=[130.0, 130.0, np.nan, np.nan, np.nan])
     p = mod.positions(INITS, pd.concat([tr, tr2]), 24).set_index("model")
     assert p.loc["PANG_v100", "ly_do"] == "ra_khoi_khung" and p.loc["GRAP_v100", "ly_do"] == "mat_dau"
+
+
+def test_positions_row_for_model_without_file():
+    # minor 7: mô hình không có file ở t0 thì không có dòng nào; phải có dòng "khong_file" để phép ghép không lặng lẽ bỏ
+    p = _load("tai_moi_truong").positions(INITS, TRACKS, 24).set_index("model")
+    assert p.loc["FOUR_v200", "ly_do"] == "khong_file" and np.isnan(p.loc["FOUR_v200", "lat"])
+
+
+def _fake_ds():
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent))
+    import test_flow
+    return test_flow._ds({p: 5.0 for p in test_flow.LEVELS}, {p: -3.0 for p in test_flow.LEVELS})
+
+
+def test_job_statuses(monkeypatch, tmp_path):
+    # minor 13: các nhánh missing / mat_dau / ok của job() chưa có test
+    mod = _load("tai_moi_truong")
+    monkeypatch.setattr(mod, "LEADS", (0, 24))
+    monkeypatch.setattr(mod, "fetch_fields", lambda t0, lead: _fake_ds() if lead == 0 else None)
+    _, df = mod.job(T0, INITS, TRACKS, tmp_path)
+    s = df.set_index(["lead_h", "model"]).trang_thai
+    assert s[(0, "best")] == "ok" and s[(24, "PANG_v100")] == "missing" and s[(24, "GRAP_v100")] == "missing"
+    monkeypatch.setattr(mod, "fetch_fields", lambda t0, lead: _fake_ds())
+    _, df = mod.job(T0, INITS, TRACKS, tmp_path)
+    s = df.set_index(["lead_h", "model"]).trang_thai
+    assert s[(24, "PANG_v100")] == "ok" and s[(24, "GRAP_v100")] == "mat_dau" and s[(24, "FOUR_v200")] == "khong_file"

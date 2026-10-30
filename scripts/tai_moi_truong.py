@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from stormtrack.fetch import MODELS
 from stormtrack.flow import patch, shear, steering, venti2
 from stormtrack.gfs import fetch_fields
 from stormtrack.ibtracs import init_times, load_storms
@@ -32,7 +33,11 @@ def positions(inits, tracks, lead_h):
         return pd.DataFrame({"sid": inits.sid.values, "t0": inits.t0.values, "lead_h": 0, "model": "best",
                              "vi_tri": "best_t0", "lat": inits.lat0.values, "lon": inits.lon0.values, "ly_do": "ok"})
     keys = ["model", "sid", "t0"]
-    tr = tracks[tracks.lead_h == lead_h].merge(inits[["sid", "t0"]], on=["sid", "t0"])
+    # đủ mọi (mẫu, mô hình): mô hình không có file ở t0 vẫn có dòng "khong_file" để phép ghép không lặng lẽ bỏ
+    grid = inits[["sid", "t0"]].merge(pd.DataFrame({"model": list(MODELS)}), how="cross")
+    tr = grid.merge(tracks[tracks.lead_h == lead_h][keys + ["lat", "lon"]], on=keys, how="left")
+    has = tracks[["model", "sid", "t0"]].drop_duplicates().assign(co_file=True)
+    tr = tr.merge(has, on=keys, how="left")
     # vị trí hợp lệ cuối cùng trước hạn L, để biết mất dấu là do ra khỏi khung hay không
     last = (tracks[(tracks.lead_h < lead_h) & tracks.lat.notna()].sort_values("lead_h")
             .groupby(keys)[["lat", "lon"]].last().rename(columns={"lat": "lat_c", "lon": "lon_c"}))
@@ -40,7 +45,8 @@ def positions(inits, tracks, lead_h):
     la0, la1, lo0, lo1 = BOX_NEN
     sat_mep = ((tr.lat_c >= la1 - MEP_DEG) | (tr.lat_c <= la0 + MEP_DEG)
                | (tr.lon_c >= lo1 - MEP_DEG) | (tr.lon_c <= lo0 + MEP_DEG))
-    ly_do = np.where(tr.lat.notna(), "ok", np.where(sat_mep, "ra_khoi_khung", "mat_dau"))
+    ly_do = np.where(tr.co_file.isna(), "khong_file",
+                     np.where(tr.lat.notna(), "ok", np.where(sat_mep, "ra_khoi_khung", "mat_dau")))
     return pd.DataFrame({"sid": tr.sid.values, "t0": tr.t0.values, "lead_h": lead_h, "model": tr.model.values,
                          "vi_tri": tr.model.values, "lat": tr.lat.values, "lon": tr.lon.values, "ly_do": ly_do})
 
