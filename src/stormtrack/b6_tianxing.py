@@ -99,7 +99,7 @@ def _train(mau, mc, idx_tr, n_epoch, seed, dev, idx_dg=None, moc=EPOCHS, lr=1.5e
     return net, log
 
 
-def _du_doan(nets, mau, mc, idx, dev, lo=128):
+def _du_doan(nets, mau, mc, idx, dev, lo=32):
     """(n, 5, 2) lat, lon trung bình các mạng."""
     out = []
     for net in nets:

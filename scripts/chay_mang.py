@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from stormtrack.cv import SEASONS, them_mua
+from stormtrack.cv import SEASONS, folds, them_mua
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.mau_mang import dung_mau
 from stormtrack.nhat_ky import read_csv_t0
@@ -48,7 +48,7 @@ def main():
         from stormtrack.huan_luyen import chay_mang
         tr, chon = chay_mang(mau, a.thiet_ke, tat=frozenset(TAT[a.bien_the]), ten=a.bien_the, dev=dev)
     assert not (pd.DatetimeIndex(tr.t0).year >= 2026).any() and not tr.duplicated(["sid", "t0", "lead_h"]).any()
-    assert len(tr) == int(np.isfinite(mau.pangu).all(axis=2)[mau.khoa.season.isin(SEASONS).to_numpy()].sum())
+    assert len(tr) == int(np.isfinite(mau.pangu).all(axis=2)[np.any([te for _, _, te in folds(mau.khoa, a.thiet_ke)], axis=0)].sum())
     tr.assign(thiet_ke=a.thiet_ke).to_csv(OUT / f"quy_dao_{a.bien_the}_{a.thiet_ke}.csv", index=False)
     chon.to_csv(OUT / f"chon_{a.bien_the}_{a.thiet_ke}.csv", index=False)
     print(chon.to_string(), f"\n{time.time() - t:.0f} s, VRAM đỉnh {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB")
