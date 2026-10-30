@@ -34,3 +34,22 @@ def along_cross_km(lat_prev, lon_prev, lat_obs, lon_obs, lat_fc, lon_fc):
     norm = np.hypot(ux, uy)
     ux, uy = ux / norm, uy / norm
     return ex * ux + ey * uy, ex * uy - ey * ux
+
+
+def dich_km(lat, lon, de_km, dn_km):
+    """Vị trí sau khi dịch (de_km đông, dn_km bắc) từ (lat, lon): nghịch đảo đúng của _east_north_km với điểm
+    tham chiếu (lat, lon); kinh độ trả về 0-360."""
+    k = np.pi / 180 * R_EARTH_KM
+    lat = np.asarray(lat, dtype=float)
+    return lat + np.asarray(dn_km) / k, wrap_lon(np.asarray(lon) + np.asarray(de_km) / (k * np.cos(np.radians(lat))))
+
+
+def trung_binh_vi_tri(lats, lons):
+    """Trung bình các vị trí trên mặt cầu (trung bình vectơ đơn vị), bỏ NaN; kinh độ 0-360."""
+    la, lo = np.radians(np.asarray(lats, dtype=float)), np.radians(np.asarray(lons, dtype=float))
+    ok = np.isfinite(la) & np.isfinite(lo)
+    if not ok.any():
+        return np.nan, np.nan
+    la, lo = la[ok], lo[ok]
+    x, y, z = (np.cos(la) * np.cos(lo)).mean(), (np.cos(la) * np.sin(lo)).mean(), np.sin(la).mean()
+    return float(np.degrees(np.arctan2(z, np.hypot(x, y)))), float(wrap_lon(np.degrees(np.arctan2(y, x))))
