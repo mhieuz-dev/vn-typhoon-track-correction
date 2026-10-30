@@ -1,0 +1,84 @@
+import dataclasses
+
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+
+from stormtrack.geo import dich_km
+from stormtrack.huan_luyen import chay_mang, chon_long, du_bao, huan_luyen
+from stormtrack.mau_mang import COT_HAN, COT_TINH, MauMang, chuan_hoa
+
+NHO = dict(luoi=[{"an": 16, "dropout": 0.1}, {"an": 16, "dropout": 0.3}], epoch_toi_da=4, moc=2)
+
+
+def _mau(n_mua=6, seed=0, mua=(2021, 2022, 2023, 2024, 2025)):
+    rng = np.random.default_rng(seed)
+    n = n_mua * len(mua)
+    khoa = pd.DataFrame({"sid": [f"S{i}" for i in range(n)],
+                         "t0": pd.date_range("2021-07-01", periods=n, freq="12h"),
+                         "season": np.repeat(mua, n_mua)})
+    tinh = rng.normal(size=(n, len(COT_TINH))).astype(np.float32)
+    han = rng.normal(size=(n, 5, len(COT_HAN))).astype(np.float32)
+    dich = (han[..., :2] * 80 + 30).astype(np.float32)
+    co = np.ones((n, 5), bool)
+    co[0, 2] = False
+    dich[0, 2] = np.nan
+    pangu = np.stack([np.full((n, 5), 18.0), np.full((n, 5), 130.0)], axis=2).astype(np.float32)
+    return MauMang(khoa, rng.normal(size=(n, 3, 128, 128)).astype(np.float32), np.zeros((n, 3), np.float32),
+                   rng.normal(size=(n, 6, 16, 21, 21)).astype(np.float32), np.zeros((n, 6), np.float32),
+                   tinh, han, dich, co, pangu)
+
+
+def test_lap_lai_cung_seed():
+    m = chuan_hoa(_mau(), np.ones(30, bool))
+    idx = np.arange(30)
+    a, _ = huan_luyen(m, idx, {"an": 16, "dropout": 0.1}, 2, seed=3, tat=frozenset(), dev=torch.device("cpu"))
+    b, _ = huan_luyen(m, idx, {"an": 16, "dropout": 0.1}, 2, seed=3, tat=frozenset(), dev=torch.device("cpu"))
+    pa, pb = du_bao([a], m, idx, "NET"), du_bao([b], m, idx, "NET")
+    pd.testing.assert_frame_equal(pa, pb)
+
+
+def test_chon_long_khong_nhin_test():
+    m = _mau()
+    tr = m.khoa.season.to_numpy() != 2025
+    a = chon_long(m, tr, frozenset(), dev=torch.device("cpu"), **NHO)
+    m2 = dataclasses.replace(m, dich=m.dich.copy(), anh=m.anh.copy())
+    m2.dich[~tr] += 500
+    m2.anh[~tr] *= 9
+    b = chon_long(m2, tr, frozenset(), dev=torch.device("cpu"), **NHO)
+    assert a["cau_hinh"] == b["cau_hinh"] and a["n_epoch"] == b["n_epoch"]
+    pd.testing.assert_frame_equal(a["bang"], b["bang"])
+    assert set(a["bang"].columns) >= {"an", "dropout", "epoch", "err_km"}
+
+
+def test_du_bao_qua_180_va_chi_han_pangu_bam():
+    m = _mau()
+    m.pangu[:, :, 1] = 179.5
+    m.pangu[1, 4] = np.nan
+    mc = chuan_hoa(m, np.ones(30, bool))
+    model, _ = huan_luyen(mc, np.arange(30), {"an": 16, "dropout": 0.1}, 1, seed=0, tat=frozenset(),
+                          dev=torch.device("cpu"))
+    p = du_bao([model], mc, np.arange(3), "NET")
+    assert len(p) == 3 * 5 - 1 and not ((p.sid == "S1") & (p.lead_h == 120)).any()
+    assert p.lon.between(0, 360).all() and set(p.columns) == {"model", "sid", "t0", "lead_h", "lat", "lon",
+                                                               "sigma_km", "de_km", "dn_km"}
+    r = p.iloc[0]
+    la, lo = dich_km(18.0, 179.5, r.de_km, r.dn_km)
+    assert r.lat == pytest.approx(la) and r.lon == pytest.approx(lo)
+
+
+def test_chay_mang_mau_nho():
+    m = _mau(n_mua=4)
+    for design, n_fold in (("loso", 5), ("thoi_gian", 1)):
+        tr, chon = chay_mang(m, design, seeds=(0, 1), dev=torch.device("cpu"), **NHO)
+        assert tr.fold.nunique() == n_fold and len(chon) == n_fold
+        assert not tr.duplicated(["sid", "t0", "lead_h"]).any() and (tr.model == "NET").all()
+        if design == "thoi_gian":
+            assert set(m.khoa.set_index("sid").season[tr.sid.unique()]) == {2024, 2025}
+
+
+def test_tu_choi_2026():
+    m = _mau(mua=(2021, 2022, 2023, 2024, 2026))
+    with pytest.raises(ValueError):
+        chay_mang(m, "loso", seeds=(0,), dev=torch.device("cpu"), **NHO)
