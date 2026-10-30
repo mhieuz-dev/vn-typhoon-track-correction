@@ -13,7 +13,7 @@ MOI_TRUONG = ("steer_u", "steer_v", "venti_u", "venti_v", "shear_u", "shear_v")
 COT_DAC_TRUNG = (
     "lat0", "lon0", "gio0", "doy_sin", "doy_cos", "u12", "v12", "u24", "v24",
     "p_de", "p_dn", "p_mv_u", "p_mv_v", "p_pmin0", "p_pminL",
-    "g_de", "g_dn", "f_de", "f_dn", "do_tan",
+    "g_de", "g_dn", "f_de", "f_dn", "do_tan", "do_tan_pf",
     *(f"{c.split('_')[0]}0_{c.split('_')[1]}" for c in MOI_TRUONG),
     *(f"{c.split('_')[0]}L_{c.split('_')[1]}" for c in MOI_TRUONG),
     "lechL_u", "lechL_v",
@@ -42,7 +42,9 @@ def _do_tan(tr_L):
         if len(g) >= 2:
             la, lo = trung_binh_vi_tri(g.lat, g.lon)
             rows.append((sid, t0, float(great_circle_km(g.lat, g.lon, la, lo).mean())))
-    return pd.DataFrame(rows, columns=["sid", "t0", "do_tan"])
+    out = pd.DataFrame(rows, columns=["sid", "t0", "do_tan"])
+    # bảng rỗng (không ca nào đủ 2 mô hình) vẫn phải ghép được theo t0
+    return out.astype({"t0": tr_L.t0.dtype})
 
 
 def _moi_truong(env, model, lead, suffix):
@@ -77,6 +79,10 @@ def bang_dac_trung(inits, tracks, env, storms, lead_h):
         b[f"{p}_de"], b[f"{p}_dn"] = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
         b = b.drop(columns=["la_o", "lo_o"])
     b = b.merge(_do_tan(trL), on=["sid", "t0"], how="left")
+    # GraphCast không có năm 2021, nên độ phân tán dùng cho mô hình chính chỉ lấy Pangu và FourCastNet để cùng nghĩa
+    # ở mọi mùa
+    pf = _do_tan(trL[trL.model.isin([PANGU, "FOUR_v200"])]).rename(columns={"do_tan": "do_tan_pf"})
+    b = b.merge(pf, on=["sid", "t0"], how="left")
     b = b.merge(_moi_truong(env, "best", 0, "0"), on=["sid", "t0"], how="left")
     b = b.merge(_moi_truong(env, PANGU, lead_h, "L"), on=["sid", "t0"], how="left")
     lg = lech_gio(mv[(mv.model == PANGU) & (mv.lead_h == lead_h)], env)

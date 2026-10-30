@@ -16,6 +16,7 @@ def _bang(n=40, bias=80.0, seed=0, lead=72):
     rows = []
     for s in SEASONS:
         d = pd.DataFrame(rng.normal(size=(n, len(COT_DAC_TRUNG))), columns=list(COT_DAC_TRUNG))
+        d["g_de"] = np.nan if s == 2021 else d["g_de"]
         d["lat0"], d["lon0"] = 15.0, 130.0
         d["p_de"], d["p_dn"] = rng.uniform(-800, 0, n), rng.uniform(0, 800, n)
         d["de_km"], d["dn_km"] = bias + rng.normal(scale=5, size=n), rng.normal(scale=5, size=n)
@@ -54,9 +55,9 @@ def test_outer_folds_disjoint(monkeypatch):
     calls = []
     real = xh._chon_va_du_bao
 
-    def rec(train, test):
+    def rec(train, test, cols):
         calls.append((set(train.season), set(test.season)))
-        return real(train, test)
+        return real(train, test, cols)
 
     monkeypatch.setattr(xh, "LUOI", NHO[:1])
     monkeypatch.setattr(xh, "_chon_va_du_bao", rec)
@@ -69,10 +70,10 @@ def test_inner_cv_never_sees_outer_test(monkeypatch):
     seen = []
     real = xh._khop
 
-    def rec(train, params):
+    def rec(train, params, cols):
         seen.append(frozenset(train.season))
         assert train[["de_km", "dn_km"]].notna().all().all()
-        return real(train, params)
+        return real(train, params, cols)
 
     monkeypatch.setattr(xh, "LUOI", NHO)
     monkeypatch.setattr(xh, "_khop", rec)
@@ -80,7 +81,7 @@ def test_inner_cv_never_sees_outer_test(monkeypatch):
     b.loc[b.index[:5], "de_km"] = np.nan          # dòng không có mục tiêu ở mùa train
     train, test = b[b.season != 2023], b[b.season == 2023].copy()
     test.loc[test.index[:3], ["de_km", "dn_km"]] = np.nan
-    pred, info = xh._chon_va_du_bao(train, test)
+    pred, info = xh._chon_va_du_bao(train, test, xh.X_COLS)
     assert all(2023 not in s for s in seen)
     assert set(seen) == {frozenset({2021, 2022, 2024, 2025}) - {h} for h in (2021, 2022, 2024, 2025)} | {
         frozenset({2021, 2022, 2024, 2025})}
@@ -90,9 +91,30 @@ def test_inner_cv_never_sees_outer_test(monkeypatch):
 
 def test_same_params_both_components():
     import json
-    models = xh._khop(_bang(n=10).dropna(), NHO[1])
+    models = xh._khop(_bang(n=10).dropna(), NHO[1], xh.X_COLS)
     for m in models:
         cfg = json.loads(m.save_config())["learner"]
         tp = cfg["gradient_booster"]["tree_train_param"]
         assert int(tp["max_depth"]) == 3 and float(tp["min_child_weight"]) == 5
         assert m.num_boosted_rounds() == 30
+
+
+def test_default_features_exclude_graphcast():
+    assert not {"g_de", "g_dn", "do_tan"} & set(xh.X_COLS) and "do_tan_pf" in xh.X_COLS
+    assert set(xh.X_COLS_G) == set(COT_DAC_TRUNG)
+
+
+def test_cols_param_and_empty_test_fold(monkeypatch):
+    used = []
+    real = xh._khop
+
+    def rec(train, params, cols):
+        used.append(tuple(cols))
+        return real(train, params, cols)
+
+    monkeypatch.setattr(xh, "LUOI", NHO[:1])
+    monkeypatch.setattr(xh, "_khop", rec)
+    b = _bang(n=20)
+    b = b[b.season >= 2022]                       # độ nhạy 2022-2025: fold 2021 không có mẫu test thì bỏ qua
+    tr, sel = xh.chay_xgb(b, "loso", cols=xh.X_COLS_G)
+    assert set(sel.fold) == {"2022", "2023", "2024", "2025"} and set(used) == {tuple(xh.X_COLS_G)}

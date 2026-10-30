@@ -86,3 +86,19 @@ def test_pangu_and_spread_values():
     assert b.p_pmin0 == pytest.approx(990) and b.p_pminL == pytest.approx(990 - 7.2)
     assert b.f_de == pytest.approx(0.2 * 111.195 * np.cos(np.radians(15 + 2.4)), rel=1e-2)
     assert b.do_tan > 0 and b.steer0_u == 1.0 and b.steerL_v == 1.0
+
+
+def test_spread_without_graphcast():
+    # 2021 không có GraphCast: đặc trưng độ phân tán chính phải cùng nghĩa ở mọi mùa, chỉ từ Pangu và FourCastNet
+    tr = _tracks()
+    full, no_g = _bang().iloc[0], _bang(tracks=tr[tr.model != "GRAP_v100"]).iloc[0]
+    assert full.do_tan_pf == pytest.approx(no_g.do_tan_pf) and full.do_tan != pytest.approx(no_g.do_tan)
+
+
+def test_no_leak_other_fields_after_t0():
+    s = _storms()
+    s2 = s.copy()
+    later = s2.time > T0
+    s2.loc[later, "lon"] += 7
+    s2.loc[later, "wind"] = 10.0
+    pd.testing.assert_frame_equal(_bang(s)[list(COT_DAC_TRUNG)], _bang(s2)[list(COT_DAC_TRUNG)])

@@ -14,53 +14,61 @@ CO_DINH = dict(objective="reg:squarederror", eta=0.05, subsample=0.8, colsample_
 # lưới chốt trước khi chạy (plans/2026-10-30-buoc4-doi-chung-b2-b5.md), không mở rộng sau khi xem kết quả
 LUOI = [{"max_depth": d, "n_estimators": n, "min_child_weight": w}
         for d in (2, 3, 4) for n in (100, 300) for w in (5, 20)]
-X_COLS = list(COT_DAC_TRUNG)
+# GraphCast không có năm 2021: "thiếu GraphCast" ở 2021 nghĩa là không có mô hình, ở 2022-2025 là mất dấu, và trong
+# train nó thành dấu hiệu nhận ra mùa 2021. Mô hình chính bỏ đặc trưng GraphCast; bản đủ (X_COLS_G) chỉ dùng cho độ nhạy
+# 2022-2025.
+X_COLS_G = list(COT_DAC_TRUNG)
+X_COLS = [c for c in COT_DAC_TRUNG if c not in ("g_de", "g_dn", "do_tan")]
 
 
-def _khop(train, params):
-    """Hai mô hình (đông, bắc) cùng một bộ siêu tham số trên các dòng đã có mục tiêu."""
+def _khop(train, params, cols):
+    """Hai mô hình (đông, bắc) cùng một bộ siêu tham số trên các dòng đã có mục tiêu, đặc trưng cols."""
     p = {**CO_DINH, "max_depth": params["max_depth"], "min_child_weight": params["min_child_weight"]}
-    return tuple(xgb.train(p, xgb.DMatrix(train[X_COLS], label=train[y]), num_boost_round=params["n_estimators"])
+    return tuple(xgb.train(p, xgb.DMatrix(train[cols], label=train[y]), num_boost_round=params["n_estimators"])
                  for y in ("de_km", "dn_km"))
 
 
-def _vi_tri(models, df):
+def _vi_tri(models, df, cols):
     """Vị trí Pangu (dựng lại từ lat0, lon0, p_de, p_dn) dịch theo độ dịch dự đoán."""
     pla, plo = dich_km(df.lat0, df.lon0, df.p_de, df.p_dn)
-    d = xgb.DMatrix(df[X_COLS])
+    d = xgb.DMatrix(df[cols])
     de, dn = (m.predict(d) for m in models)
     return dich_km(pla, plo, de, dn), (pla, plo)
 
 
-def _sai_so(models, df):
-    (la, lo), (pla, plo) = _vi_tri(models, df)
+def _sai_so(models, df, cols):
+    (la, lo), (pla, plo) = _vi_tri(models, df, cols)
     tla, tlo = dich_km(pla, plo, df.de_km, df.dn_km)
     return great_circle_km(la, lo, tla, tlo)
 
 
-def _chon_va_du_bao(train, test):
+def _chon_va_du_bao(train, test, cols):
     """Chọn bộ siêu tham số có sai số great-circle trung bình nhỏ nhất gộp mọi mùa bỏ ra bên trong train, khớp
     lại trên toàn train, dự báo mọi dòng test (kể cả dòng không có mục tiêu)."""
     tr = train.dropna(subset=["de_km", "dn_km"])
     best = None
     for params in LUOI:
-        errs = np.concatenate([_sai_so(_khop(tr[tr.season != s], params), tr[tr.season == s])
+        errs = np.concatenate([_sai_so(_khop(tr[tr.season != s], params, cols), tr[tr.season == s], cols)
                                for s in sorted(tr.season.unique())])
         if best is None or errs.mean() < best[1]:
             best = (params, float(errs.mean()))
-    models = _khop(tr, best[0])
-    (la, lo), _ = _vi_tri(models, test)
+    models = _khop(tr, best[0], cols)
+    (la, lo), _ = _vi_tri(models, test, cols)
     pred = pd.DataFrame({"model": "XGB", "sid": test.sid.values, "t0": test.t0.values,
                          "lead_h": test.lead_h.values, "lat": la, "lon": lo})
     return pred, {"params": best[0], "err_trong": best[1], "n_train": len(tr)}
 
 
-def chay_xgb(bang, design):
-    """Quỹ đạo XGB (cột fold) và bảng siêu tham số đã chọn theo (fold, hạn) cho thiết kế "loso" hoặc "thoi_gian"."""
+def chay_xgb(bang, design, cols=None):
+    """Quỹ đạo XGB (cột fold) và bảng siêu tham số đã chọn theo (fold, hạn) cho thiết kế "loso" hoặc "thoi_gian";
+    cols mặc định X_COLS. Fold không có mẫu test (độ nhạy chỉ 2022-2025) thì bỏ qua."""
+    cols = X_COLS if cols is None else cols
     preds, sel = [], []
     for lead, b in bang.groupby("lead_h"):
         for name, tr, te in folds(b, design):
-            pred, info = _chon_va_du_bao(b[tr], b[te])
+            if not te.any():
+                continue
+            pred, info = _chon_va_du_bao(b[tr], b[te], cols)
             preds.append(pred.assign(fold=name))
             sel.append({"fold": name, "lead_h": lead, **info["params"], "err_trong": info["err_trong"],
                         "n_train": info["n_train"]})
