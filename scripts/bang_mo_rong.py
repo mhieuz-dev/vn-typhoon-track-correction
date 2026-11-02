@@ -64,6 +64,8 @@ def main():
             if tk == "loso" and vung == "wnp":
                 p72 = s[(s.model == "PANG_v100") & (s.lead_h == 72)].iloc[0]
                 print(f"kiểm khớp bước 5: Pangu 72 h {p72.mean_km:.2f} km n {p72.n} (bước 5: 181,96 n 607)")
+            if not cap_ho(models):
+                continue
             for unit, suf in (("sid", ""), ("nhom", "_nhom")):
                 t = pd.concat([paired_diff(sub, a, b, unit=unit).assign(a=a, b=b, ho=h) for a, b, h in cap_ho(models)],
                               ignore_index=True)
