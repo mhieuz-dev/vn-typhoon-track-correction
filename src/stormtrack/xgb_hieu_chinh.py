@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from stormtrack.cv import folds
+from stormtrack.cv import folds, folds_tang
 from stormtrack.dac_trung_vo_huong import COT_DAC_TRUNG
 from stormtrack.geo import dich_km, great_circle_km
 
@@ -42,14 +42,15 @@ def _sai_so(models, df, cols):
     return great_circle_km(la, lo, tla, tlo)
 
 
-def _chon_va_du_bao(train, test, cols):
+def _chon_va_du_bao(train, test, cols, chi_wp=False):
     """Chọn bộ siêu tham số có sai số great-circle trung bình nhỏ nhất gộp mọi mùa bỏ ra bên trong train, khớp
     lại trên toàn train, dự báo mọi dòng test (kể cả dòng không có mục tiêu)."""
     tr = train.dropna(subset=["de_km", "dn_km"])
+    cham = tr.basin == "WP" if chi_wp else pd.Series(True, index=tr.index)
     best = None
     for params in LUOI:
-        errs = np.concatenate([_sai_so(_khop(tr[tr.season != s], params, cols), tr[tr.season == s], cols)
-                               for s in sorted(tr.season.unique())])
+        errs = np.concatenate([_sai_so(_khop(tr[tr.season != s], params, cols), tr[(tr.season == s) & cham], cols)
+                               for s in sorted(tr[cham].season.unique())])
         if best is None or errs.mean() < best[1]:
             best = (params, float(errs.mean()))
     models = _khop(tr, best[0], cols)
@@ -59,16 +60,17 @@ def _chon_va_du_bao(train, test, cols):
     return pred, {"params": best[0], "err_trong": best[1], "n_train": len(tr)}
 
 
-def chay_xgb(bang, design, cols=None):
+def chay_xgb(bang, design, cols=None, tang=False):
     """Quỹ đạo XGB (cột fold) và bảng siêu tham số đã chọn theo (fold, hạn) cho thiết kế "loso" hoặc "thoi_gian";
-    cols mặc định X_COLS. Fold không có mẫu test (độ nhạy chỉ 2022-2025) thì bỏ qua."""
+    cols mặc định X_COLS. Fold không có mẫu test (độ nhạy chỉ 2022-2025) thì bỏ qua. tang (bước 5b, bang có cột basin):
+    chia bằng folds_tang và vòng chọn bên trong chỉ chấm WP."""
     cols = X_COLS if cols is None else cols
     preds, sel = [], []
     for lead, b in bang.groupby("lead_h"):
-        for name, tr, te in folds(b, design):
+        for name, tr, te in (folds_tang(b, design) if tang else folds(b, design)):
             if not te.any():
                 continue
-            pred, info = _chon_va_du_bao(b[tr], b[te], cols)
+            pred, info = _chon_va_du_bao(b[tr], b[te], cols, *([True] if tang else []))
             preds.append(pred.assign(fold=name))
             sel.append({"fold": name, "lead_h": lead, **info["params"], "err_trong": info["err_trong"],
                         "n_train": info["n_train"]})
