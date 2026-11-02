@@ -110,3 +110,9 @@ def fetch_fields(t0, lead_h, box=(-5, 60, 85, 195), session=None):
         {"u": (("level", "latitude", "longitude"), u), "v": (("level", "latitude", "longitude"), v),
          "r": (("level_r", "latitude", "longitude"), rh)},
         coords={"level": list(LEVELS), "level_r": list(LEVELS_R), "latitude": la, "longitude": lo})
+
+
+def guong_truong(ds):
+    """Lật gương ô cắt bán cầu Nam sang quy ước bán cầu Bắc: vĩ độ đổi dấu (giữ giảm dần), v đổi dấu."""
+    ds = ds.assign_coords(latitude=-ds.latitude).sortby("latitude", ascending=False)
+    return ds.assign(v=-ds.v)

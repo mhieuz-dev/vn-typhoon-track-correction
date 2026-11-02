@@ -1,4 +1,5 @@
-"""Tải và cắt dự báo nền AI (khởi tạo GFS) từ kho NOAA/CIRA noaa-oar-mlwp-data."""
+"""Tải và cắt dự báo nền AI từ kho NOAA/CIRA noaa-oar-mlwp-data (khởi tạo GFS) và WeatherBench2 (Pangu khởi tạo ERA5)."""
+import functools
 from pathlib import Path
 
 import fsspec
@@ -76,6 +77,7 @@ def fetch_crop(model, t0, out_dir, box=(0, 50, 95, 180), variables=("msl",), n_s
     return _ghi(crop.astype("float32"), out, names)
 
 
+@functools.lru_cache(maxsize=None)   # mở kho zarr tốn vài giây: mỗi tiến trình mở một lần
 def _open_wb2(ten):
     return xr.open_zarr(f"{WB2}/{WB2_ZARR[ten]}", consolidated=True)
 
