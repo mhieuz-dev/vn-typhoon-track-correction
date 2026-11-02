@@ -94,3 +94,34 @@ def test_chuan_hoa_chi_dung_train(tmp_path):
         np.testing.assert_allclose(getattr(a, k)[0], getattr(b, k)[0])
     assert a.tinh.shape[1] == 2 * len(COT_TINH) and np.isfinite(a.o).all() and np.isfinite(a.anh).all()
     assert a.cot_tinh[len(COT_TINH)] == "lat0_thieu"
+
+
+def test_them_luu_vuc_onehot_era5_doy_va_co_thieu():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_huan_luyen import _mau as _mau_gia
+    from stormtrack.mau_mang import LUU_VUC_COT, them_luu_vuc
+    m = _mau_gia(n_mua=1)
+    m.anh_thieu[1] = 1
+    m.o_thieu[2, 3] = 1
+    b = np.array(["WP", "SP", "NA", "SI", "EP"])
+    e = np.array([False, True, False, False, True])
+    g = them_luu_vuc(m, b, e)
+    t = pd.DataFrame(g.tinh, columns=g.cot_tinh)
+    assert [f"lv_{x}" for x in ("EP", "NA", "NI", "SI", "SP", "WP")] == list(LUU_VUC_COT)
+    assert (t[list(LUU_VUC_COT)].sum(axis=1) == 1).all() and t.loc[1, "lv_SP"] == 1 and t.loc[0, "lv_WP"] == 1
+    assert t.khoi_tao_era5.tolist() == [0, 1, 0, 0, 1]
+    # bán cầu Nam: mùa lệch nửa năm, sin, cos ngày trong năm đổi dấu
+    t0 = pd.DataFrame(m.tinh, columns=m.cot_tinh)
+    assert t.loc[1, "doy_sin"] == -t0.loc[1, "doy_sin"] and t.loc[0, "doy_cos"] == t0.loc[0, "doy_cos"]
+    assert t.loc[1, ["anh_thieu_0", "anh_thieu_1", "anh_thieu_2"]].tolist() == [1, 1, 1]
+    h = g.han[:, :, list(g.cot_han).index("o_thieu_L")]
+    assert h[2, 2] == 1 and h.sum() == 1      # o_thieu[:, 3] là hạn thứ 3 trong LEADS (chỉ số 2 của han)
+    assert t.o_thieu_0.sum() == 0
+
+
+def test_co_thieu_thuoc_nhom_ablation():
+    from stormtrack.mang import cot_cua_nhom
+    cot = ("lat0", "anh_thieu_0", "o_thieu_0", "o_thieu_L", "lv_WP", "khoi_tao_era5")
+    assert cot_cua_nhom("anh", cot) == [1] and cot_cua_nhom("o", cot) == [2, 3]

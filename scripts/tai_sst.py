@@ -38,8 +38,21 @@ def _ngay(p, rows):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tang", choices=["D1", "D2"], help="tầng mở rộng bước 5b")
+    a = ap.parse_args()
+    global OUT
+    if a.tang:
+        from stormtrack.fetch import BAN_CAU_NAM
+        from stormtrack.mo_rong import mau_tang
+        OUT = ROOT / "du_lieu" / "mo_rong" / f"sst_{a.tang}.csv"
+        inits = mau_tang(a.tang)
+        # tra SST theo vĩ độ THẬT: mau_tang đã lật gương bán cầu Nam
+        inits.loc[inits.basin.isin(BAN_CAU_NAM), "lat0"] *= -1
+    else:
+        inits = init_times(load_storms(WP, NAM))
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    inits = init_times(load_storms(WP, NAM))
     xong = done_t0(OUT) if OUT.exists() else set()
     con = inits[~inits.t0.isin(xong)]
     nhom = {u: g[["sid", "t0", "lat0", "lon0"]].itertuples(index=False, name=None)

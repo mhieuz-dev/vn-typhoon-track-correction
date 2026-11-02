@@ -9,6 +9,8 @@ _COT = {
     "dan": lambda c: c.startswith(("steer", "venti", "shear", "lech")),
     "tan": lambda c: c in ("do_tan_pf", "f_de", "f_dn"),
     "sst": lambda c: c.startswith("sst_"),
+    "anh": lambda c: c.startswith("anh_thieu"),   # cờ thiếu (bước 5b) tắt cùng nhánh của nó
+    "o": lambda c: c.startswith("o_thieu"),
 }
 LOG_SIGMA = (-3.0, 3.0)
 

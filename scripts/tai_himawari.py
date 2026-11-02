@@ -11,7 +11,8 @@ import numpy as np
 import pandas as pd
 import requests
 
-from stormtrack.himawari import AREA, candidates, crop_bt, khung_label, segments_for_box, slot_urls, window
+from stormtrack.himawari import (AREA, candidates, crop_bt, khung_label, segments_for_box, slot_url_mot_file,
+                                 slot_urls, window)
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.nhat_ky import append_csv, done_t0
 
@@ -23,10 +24,14 @@ MIN_BYTES = 200_000
 
 
 def _download(t, segs, tmp, s, sat):
-    """Tải và giải nén các đoạn của khung t ở kho sat; None nếu thiếu đoạn nào."""
+    """Tải và giải nén các đoạn của khung t ở kho sat; kho cũ chỉ có một file cả đĩa thì lấy file đó; None nếu thiếu."""
     paths = []
-    for url in slot_urls(t, segs, sat):
+    for k, url in enumerate(slot_urls(t, segs, sat)):
         r = s.get(url, timeout=120)
+        mot_file = k == 0 and r.status_code == 404
+        if mot_file:
+            url = slot_url_mot_file(t, sat)
+            r = s.get(url, timeout=300)
         if r.status_code == 429 or r.status_code >= 500:
             raise requests.HTTPError(f"{r.status_code} tạm thời")
         if r.status_code != 200 or len(r.content) < MIN_BYTES:
@@ -34,6 +39,8 @@ def _download(t, segs, tmp, s, sat):
         p = tmp / Path(url).name.removesuffix(".bz2")
         p.write_bytes(bz2.decompress(r.content))
         paths.append(p)
+        if mot_file:   # một file đã là cả đĩa
+            break
     return paths
 
 
@@ -104,12 +111,21 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--gioi-han", type=int, default=0, help="chỉ chạy N t0 đầu (chạy thử)")
+    ap.add_argument("--tang", choices=["D2"], help="tầng mở rộng bước 5b: chỉ bão WP (Sửa đổi 2)")
     args = ap.parse_args()
+    global OUT
+    if args.tang:
+        OUT = ROOT / "du_lieu" / "mo_rong" / f"himawari_{args.tang}"
     OUT.mkdir(parents=True, exist_ok=True)
     tmp_root = OUT / "tmp"
     tmp_root.mkdir(exist_ok=True)
     log = OUT / "log.csv"
-    inits = init_times(load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027)))
+    if args.tang:
+        from stormtrack.mo_rong import mau_tang
+        inits = mau_tang(args.tang)
+        inits = inits[inits.basin == "WP"]
+    else:
+        inits = init_times(load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", range(2021, 2027)))
     done = done_t0(log)
     todo = [pd.Timestamp(t) for t in sorted(inits.t0.unique()) if pd.Timestamp(t) not in done]
     if args.gioi_han:

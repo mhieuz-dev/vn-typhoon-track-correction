@@ -87,6 +87,28 @@ def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o):
                    np.isfinite(dich).all(axis=2), pangu)
 
 
+LUU_VUC_COT = tuple(f"lv_{b}" for b in ("EP", "NA", "NI", "SI", "SP", "WP"))
+_NAM = ("SI", "SP")
+
+
+def them_luu_vuc(mau, basin, era5):
+    """Bước 5b: thêm vào đặc trưng tĩnh one-hot lưu vực, cờ khởi tạo ERA5, cờ thiếu ảnh (3 khung) và ô gió hạn 0; thêm
+    vào đặc trưng theo hạn cờ thiếu ô gió (o_thieu_L) để mạng phân biệt ô thiếu với giá trị trung bình. Bán cầu Nam: sin,
+    cos ngày trong năm đổi dấu (lệch nửa năm), các đại lượng khác đã lật gương lúc nạp."""
+    basin = np.asarray(basin)
+    tinh = mau.tinh.copy()
+    nam = np.isin(basin, _NAM)
+    for c in ("doy_sin", "doy_cos"):
+        j = mau.cot_tinh.index(c)
+        tinh[nam, j] = -tinh[nam, j]
+    lv = np.stack([basin == c[3:] for c in LUU_VUC_COT], axis=1).astype(np.float32)
+    them = np.concatenate([lv, np.asarray(era5, np.float32)[:, None], mau.anh_thieu, mau.o_thieu[:, :1]], axis=1)
+    cot = (*LUU_VUC_COT, "khoi_tao_era5", "anh_thieu_0", "anh_thieu_1", "anh_thieu_2", "o_thieu_0")
+    han = np.concatenate([mau.han, mau.o_thieu[:, 1:, None]], axis=2)
+    return replace(mau, tinh=np.concatenate([tinh, them], axis=1).astype(np.float32), han=han.astype(np.float32),
+                   cot_tinh=mau.cot_tinh + cot, cot_han=mau.cot_han + ("o_thieu_L",))
+
+
 def _z(x, ref, axis):
     m, s = np.nanmean(ref, axis=axis, keepdims=True), np.nanstd(ref, axis=axis, keepdims=True)
     return np.nan_to_num((x - m) / np.where(s > 0, s, 1.0)).astype(np.float32)
