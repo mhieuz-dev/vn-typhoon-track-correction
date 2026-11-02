@@ -130,3 +130,12 @@ def chuan_hoa(mau, train_mask):
     return replace(mau, anh=anh.astype(np.float32), o=o.astype(np.float32), tinh=tinh, han=han,
                    cot_tinh=mau.cot_tinh + tuple(f"{c}_thieu" for c in mau.cot_tinh),
                    cot_han=mau.cot_han + tuple(f"{c}_thieu" for c in mau.cot_han))
+
+
+def noi_mau(ds):
+    """Nối các MauMang theo hàng (khoa đánh lại chỉ số); cột đặc trưng phải trùng tên và thứ tự."""
+    if any(m.cot_tinh != ds[0].cot_tinh or m.cot_han != ds[0].cot_han for m in ds):
+        raise ValueError("cột đặc trưng các tầng không trùng nhau")
+    mang = ("anh", "anh_thieu", "o", "o_thieu", "tinh", "han", "dich", "co_dich", "pangu")
+    return replace(ds[0], khoa=pd.concat([m.khoa for m in ds], ignore_index=True),
+                   **{k: np.concatenate([getattr(m, k) for m in ds]) for k in mang})

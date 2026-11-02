@@ -72,3 +72,11 @@ def test_chay_b6_du_ten_txtcr():
     m = _mau(n_mua=4)
     tr, _ = chay_b6(m, "thoi_gian", dev=torch.device("cpu"), du=True, **NHO)
     assert (tr.model == "TXTCr").all()
+
+
+def test_chay_b6_nhan_chia_va_chi_cham_mask():
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    chia = [("x", s != 2025, (s == 2025) & (np.arange(len(s)) % 2 == 0))]
+    tr, chon = chay_b6(m, None, dev=torch.device("cpu"), du=True, chia=chia, chi_danh_gia=np.arange(len(s)) % 2 == 0, **NHO)
+    assert set(tr.fold) == {"x"} and set(tr.sid) <= set(m.khoa.sid[chia[0][2]])

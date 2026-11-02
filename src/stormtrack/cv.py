@@ -24,3 +24,17 @@ def folds(df, design):
     if design == "thoi_gian":
         return [("2024-2025", np.isin(s, TRAIN_THOI_GIAN), np.isin(s, TEST_THOI_GIAN))]
     raise ValueError(f"thiết kế không hợp lệ: {design}")
+
+
+def folds_tang(khoa, design):
+    """Như folds nhưng cho tầng mở rộng bước 5b (khoa có season và basin): test chỉ là WP của mùa giữ ra, train bỏ mùa
+    đó ở MỌI lưu vực (cùng ngày có chung trạng thái khí quyển); năm 2018-2020 chỉ vào train. Với lưu vực khác WP,
+    season là năm dương lịch của t0."""
+    s, wp = khoa.season.to_numpy(), (khoa.basin == "WP").to_numpy()
+    if (s >= 2026).any():
+        raise ValueError("có mẫu 2026: mùa này khoá cho kiểm tra cuối")
+    if design == "loso":
+        return [(str(y), s != y, (s == y) & wp) for y in SEASONS]
+    if design == "thoi_gian":
+        return [("2024-2025", s <= max(TRAIN_THOI_GIAN), np.isin(s, TEST_THOI_GIAN) & wp)]
+    raise ValueError(f"thiết kế không hợp lệ: {design}")

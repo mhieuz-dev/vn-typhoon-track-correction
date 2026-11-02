@@ -11,17 +11,26 @@ LUU_VUC = ("EP", "NA", "NI", "SI", "SP", "WP")
 GFS_TU = pd.Timestamp("2020-09-30 00:00")   # mốc đầu của PANG_v100_GFS trong kho NOAA (kiểm 03/11/2026)
 
 
+def _pham_vi(tang):
+    if tang == "D1":
+        return range(2021, 2026), tuple(b for b in LUU_VUC if b != "WP")
+    if tang == "D2":
+        return range(2018, 2021), LUU_VUC
+    raise ValueError(tang)
+
+
+def bao_tang(tang, csv_path=ROOT / "du_lieu" / "ibtracs" / "all.csv"):
+    """Best track (đã lật gương) của tầng. Mùa IBTrACS bán cầu Nam y chạy từ 07/(y-1): lấy rộng một mùa mỗi bên, còn
+    mẫu thì lọc theo năm dương lịch của t0, để các lần chia theo năm cắt đúng theo ngày (cùng ngày có chung trạng thái
+    khí quyển giữa các lưu vực)."""
+    years, basins = _pham_vi(tang)
+    return lat_guong(load_storms(csv_path, range(years.start - 1, years.stop + 1), basins=basins))
+
+
 def mau_tang(tang, csv_path=ROOT / "du_lieu" / "ibtracs" / "all.csv"):
     """Lần khởi tạo (sid, t0, basin, lat0 đã lật gương, lon0) của tầng; basin lấy tại đúng điểm t0."""
-    if tang == "D1":
-        years, basins = range(2021, 2026), tuple(b for b in LUU_VUC if b != "WP")
-    elif tang == "D2":
-        years, basins = range(2018, 2021), LUU_VUC
-    else:
-        raise ValueError(tang)
-    # mùa IBTrACS bán cầu Nam y chạy từ 07/(y-1): lấy rộng một mùa mỗi bên rồi lọc theo năm dương lịch của t0, để các
-    # lần chia theo năm cắt đúng theo ngày (cùng ngày có chung trạng thái khí quyển giữa các lưu vực)
-    s = lat_guong(load_storms(csv_path, range(years.start - 1, years.stop + 1), basins=basins))
+    years, _ = _pham_vi(tang)
+    s = bao_tang(tang, csv_path)
     it = init_times(s)
     it = it[it.t0.dt.year.isin(list(years))]
     return it.merge(s.rename(columns={"time": "t0"})[["sid", "t0", "basin"]].drop_duplicates(["sid", "t0"]),

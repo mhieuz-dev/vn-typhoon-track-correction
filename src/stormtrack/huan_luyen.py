@@ -68,15 +68,19 @@ def huan_luyen(mau, idx_train, cau_hinh, n_epoch, seed, tat, idx_danh_gia=None, 
     return m, log
 
 
-def chon_long(mau, train_mask, tat, luoi=LUOI_MANG, epoch_toi_da=EPOCH_TOI_DA, moc=MOC, dev=None, seed=0):
-    """Cặp (cấu hình, epoch) có sai số great-circle trung bình nhỏ nhất gộp mọi mùa bỏ ra bên trong train."""
+def chon_long(mau, train_mask, tat, luoi=LUOI_MANG, epoch_toi_da=EPOCH_TOI_DA, moc=MOC, dev=None, seed=0, chi_danh_gia=None):
+    """Cặp (cấu hình, epoch) có sai số great-circle trung bình nhỏ nhất gộp mọi mùa bỏ ra bên trong train; chi_danh_gia
+    (mask) giới hạn mẫu được chấm của mùa bỏ ra (bước 5b: chỉ WP), mùa không còn mẫu chấm thì bỏ qua."""
     mua = mau.khoa.season.to_numpy()
+    cham = np.ones(len(mua), bool) if chi_danh_gia is None else np.asarray(chi_danh_gia, bool)
     rows = []
     for ch in luoi:
         tong, dem = {}, 0
         for s in sorted(set(mua[train_mask])):
             tr_in = train_mask & (mua != s)
-            te_in = np.where(train_mask & (mua == s))[0]
+            te_in = np.where(train_mask & (mua == s) & cham)[0]
+            if len(te_in) == 0:
+                continue
             n_te = int(mau.co_dich[te_in].sum())
             m, log = huan_luyen(chuan_hoa(mau, tr_in), np.where(tr_in)[0], ch, epoch_toi_da, seed, tat,
                                 idx_danh_gia=te_in, moc=moc, dev=dev)
@@ -105,11 +109,12 @@ def du_bao(models, mau, idx, ten, dev=None):
                          "sigma_km": np.sqrt(s2[i, j]) * DON_VI, "de_km": de[i, j], "dn_km": dn[i, j]})
 
 
-def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, seed_chon=0, **kw):
+def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, seed_chon=0, chia=None, chi_danh_gia=None,
+              **kw):
     """Quỹ đạo của mạng (cột fold) và bảng lựa chọn theo fold cho thiết kế "loso" hoặc "thoi_gian"."""
     out, chon = [], []
-    for name, tr, te in folds(mau.khoa, design):
-        c = chon_long(mau, tr, tat, dev=dev, seed=seed_chon, **kw)
+    for name, tr, te in chia if chia is not None else folds(mau.khoa, design):
+        c = chon_long(mau, tr, tat, dev=dev, seed=seed_chon, chi_danh_gia=chi_danh_gia, **kw)
         mc = chuan_hoa(mau, tr)
         models = [huan_luyen(mc, np.where(tr)[0], c["cau_hinh"], c["n_epoch"], s, tat, dev=dev)[0] for s in seeds]
         out.append(du_bao(models, mc, np.where(te)[0], ten, dev=dev).assign(fold=name))

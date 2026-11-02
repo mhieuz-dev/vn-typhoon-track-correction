@@ -141,15 +141,18 @@ def _sai_so(mau, idx, p):
     return great_circle_km(la[co], lo[co], tla[co], tlo[co])
 
 
-def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=False):
+def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=False, chia=None, chi_danh_gia=None):
     """Quỹ đạo TXTC, hoặc TXTCr khi du (cột fold), và bảng (lr, số epoch) đã chọn theo fold."""
     dev = dev or torch.device("cpu")
     mua = mau.khoa.season.to_numpy()
     out, chon = [], []
-    for name, tr, te in folds(mau.khoa, design):
+    cham = np.ones(len(mua), bool) if chi_danh_gia is None else np.asarray(chi_danh_gia, bool)
+    for name, tr, te in chia if chia is not None else folds(mau.khoa, design):
         tong, dem = {(lr, ep): 0.0 for lr in lrs for ep in epochs}, 0
         for s in sorted(set(mua[tr])):
-            tr_in, te_in = tr & (mua != s), np.where(tr & (mua == s))[0]
+            tr_in, te_in = tr & (mua != s), np.where(tr & (mua == s) & cham)[0]
+            if len(te_in) == 0:
+                continue
             n_te = int(mau.co_dich[te_in].sum())
             mc_in = chuan_hoa(mau, tr_in)
             for lr in lrs:

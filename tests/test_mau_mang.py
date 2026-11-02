@@ -125,3 +125,19 @@ def test_co_thieu_thuoc_nhom_ablation():
     from stormtrack.mang import cot_cua_nhom
     cot = ("lat0", "anh_thieu_0", "o_thieu_0", "o_thieu_L", "lv_WP", "khoi_tao_era5")
     assert cot_cua_nhom("anh", cot) == [1] and cot_cua_nhom("o", cot) == [2, 3]
+
+
+def test_noi_mau_giu_thu_tu_va_tu_choi_cot_lech():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).parent))
+    from dataclasses import replace
+    from test_huan_luyen import _mau as _mau_gia
+    from stormtrack.mau_mang import noi_mau
+    a, b = _mau_gia(n_mua=1), _mau_gia(n_mua=2, seed=1)
+    c = noi_mau([a, b])
+    assert len(c.khoa) == len(a.khoa) + len(b.khoa) and c.khoa.index.equals(pd.RangeIndex(len(c.khoa)))
+    np.testing.assert_array_equal(c.tinh[len(a.khoa):], b.tinh)
+    assert c.o.shape[0] == c.tinh.shape[0] == c.co_dich.shape[0]
+    with pytest.raises(ValueError):
+        noi_mau([a, replace(b, cot_tinh=b.cot_tinh[::-1])])
