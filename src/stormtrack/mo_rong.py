@@ -8,7 +8,10 @@ from stormtrack.ibtracs import init_times, lat_guong, load_storms
 
 ROOT = Path(__file__).resolve().parents[2]
 LUU_VUC = ("EP", "NA", "NI", "SI", "SP", "WP")
-GFS_TU = pd.Timestamp("2020-09-30 00:00")   # mốc đầu của PANG_v100_GFS trong kho NOAA (kiểm 03/11/2026)
+# Từ mốc này dùng Pangu khởi tạo GFS (kho NOAA) và trường GFS. Kho NOAA có Pangu GFS từ 2020-09-30 nhưng kho trường
+# GFS noaa-gfs-bdp-pds không có dữ liệu trước 2021 (kiểm 03/11/2026: 276 mẫu cuối 2020 đều thiếu trường), nên cả năm 2020
+# dùng Pangu khởi tạo ERA5 của WeatherBench2 để D2 một nguồn khởi tạo.
+GFS_TU = pd.Timestamp("2021-01-01 00:00")
 
 
 def _pham_vi(tang):
