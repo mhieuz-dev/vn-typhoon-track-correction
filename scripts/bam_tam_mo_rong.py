@@ -22,6 +22,12 @@ DRIVE = "gdrive:PAPER_STORM/du_lieu/nen_mo_rong"
 KHOA = ["model", "sid", "t0", "lead_h"]
 
 
+
+def doc_quy_dao(p):
+    """Đọc quy_dao_nen_<tang>.csv giữ mã lưu vực "NA" (mặc định pandas đọc thành NaN); ô trống vẫn là NaN."""
+    return pd.read_csv(p, parse_dates=["t0"], keep_default_na=False, na_values=[""])
+
+
 def bam(mau, nen=NEN):
     """Một dòng mỗi (model, sid, t0, lead_h) có file cắt; ghi lại file đã dùng để biết được phép xoá file nào."""
     rows, dung = [], []
@@ -72,7 +78,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     p = OUT / f"quy_dao_nen_{a.tang}.csv"
     if p.exists():
-        tr = pd.concat([pd.read_csv(p, parse_dates=["t0"]), tr], ignore_index=True)
+        tr = pd.concat([doc_quy_dao(p), tr], ignore_index=True)
     tr = tr.drop_duplicates(KHOA, keep="last").sort_values(KHOA)
     tr.to_csv(p, index=False)
     co = tr[tr.lead_h.isin([24, 72, 120])].groupby(["basin", "model", "lead_h"]).lat.apply(lambda x: x.notna().mean())

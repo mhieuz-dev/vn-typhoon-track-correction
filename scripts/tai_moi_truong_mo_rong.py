@@ -58,10 +58,11 @@ def main():
     o_dir.mkdir(parents=True, exist_ok=True)
     log, out = out_dir / "log.csv", out_dir / "dac_trung.csv"
     inits = mau_tang(a.tang)
-    tracks = pd.read_csv(ROOT / "ket_qua" / "mo_rong" / f"quy_dao_nen_{a.tang}.csv", parse_dates=["t0"])
+    tracks = pd.read_csv(ROOT / "ket_qua" / "mo_rong" / f"quy_dao_nen_{a.tang}.csv", parse_dates=["t0"],
+                         keep_default_na=False, na_values=[""])
     done = set()
     if log.exists():
-        d = pd.read_csv(log, parse_dates=["t0"])
+        d = pd.read_csv(log, parse_dates=["t0"], keep_default_na=False, na_values=[""])
         done = set(zip(d.basin, d.t0))
     todo = [(b, t) for (b, t), _ in inits.groupby(["basin", "t0"]) if (b, t) not in done]
     if a.gioi_han:

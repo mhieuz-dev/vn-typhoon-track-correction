@@ -39,7 +39,8 @@ def tai_mau():
 def _nguon_moi(t):
     """(inits, tracks, env, storms, sst) của tầng mở rộng D1 hoặc D2."""
     mr = ROOT / "du_lieu" / "mo_rong"
-    return (mau_tang(t), pd.read_csv(ROOT / "ket_qua" / "mo_rong" / f"quy_dao_nen_{t}.csv", parse_dates=["t0"]),
+    return (mau_tang(t), pd.read_csv(ROOT / "ket_qua" / "mo_rong" / f"quy_dao_nen_{t}.csv", parse_dates=["t0"],
+                        keep_default_na=False, na_values=[""]),
             read_csv_t0(mr / f"moi_truong_{t}" / "dac_trung.csv"), bao_tang(t), read_csv_t0(mr / f"sst_{t}.csv"))
 
 
