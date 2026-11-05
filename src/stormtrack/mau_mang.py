@@ -117,13 +117,25 @@ def _z(x, ref, axis):
 def chuan_hoa(mau, train_mask):
     """Chuẩn hoá theo thống kê chỉ của hàng train; NaN thành 0 và thêm cột cờ thiếu (tên cột + "_thieu")."""
     tr = np.asarray(train_mask, bool)
-    anh = np.where(mau.anh_thieu[:, :, None, None] > 0, np.nan, mau.anh)
-    o = np.where(mau.o_thieu[:, :, None, None, None] > 0, np.nan, mau.o)
-    o_ref = o[tr].transpose(2, 0, 1, 3, 4).reshape(o.shape[2], -1)
-    m, s = np.nanmean(o_ref, axis=1), np.nanstd(o_ref, axis=1)
-    o = np.nan_to_num((o - m[None, None, :, None, None]) / np.where(s > 0, s, 1)[None, None, :, None, None])
-    a_ref = anh[tr]
-    anh = np.nan_to_num((anh - np.nanmean(a_ref)) / np.nanstd(a_ref))
+    # Tính theo từng kênh, ghi đè tại chỗ: bản cũ tạo vài bản sao cả mảng (o khoảng 1,1 GB ở D2), RAM 16 GB bị tràn.
+    o = mau.o.copy()
+    o[mau.o_thieu > 0] = np.nan
+    for k in range(o.shape[2]):
+        v = o[:, :, k]
+        ref = v[tr]
+        m, sd = np.nanmean(ref), np.nanstd(ref)
+        v -= m
+        v /= sd if sd > 0 else 1
+        np.nan_to_num(v, copy=False)
+    anh = mau.anh.copy()
+    anh[mau.anh_thieu > 0] = np.nan
+    # Chỉ lấy hàng có ít nhất một khung ảnh: hàng thiếu cả ba khung toàn NaN, bỏ qua không đổi mean, std mà đỡ 1 GB.
+    ref = anh[tr & (mau.anh_thieu < 1).any(axis=1)]
+    m, sd = np.nanmean(ref), np.nanstd(ref)
+    del ref
+    anh -= m
+    anh /= sd
+    np.nan_to_num(anh, copy=False)
     tinh = np.concatenate([_z(mau.tinh, mau.tinh[tr], 0), np.isnan(mau.tinh).astype(np.float32)], axis=1)
     han_ref = mau.han[tr].reshape(-1, mau.han.shape[2])
     han = np.concatenate([_z(mau.han, han_ref[None], (0, 1)), np.isnan(mau.han).astype(np.float32)], axis=2)
