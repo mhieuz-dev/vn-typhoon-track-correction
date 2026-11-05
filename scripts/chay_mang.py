@@ -78,6 +78,8 @@ def bang_tang(tang):
         b = b.merge(it[["sid", "t0", "basin"]], on=["sid", "t0"], how="left").assign(season=lambda d: d.t0.dt.year)
         parts.append(b.assign(khoi_tao_era5=_era5(b, tr).astype(float)))
     bang = pd.concat(parts, ignore_index=True)
+    # Tầng ERA5 không có FourCastNet nên do_tan, do_tan_pf toàn None, nối vào thành kiểu object mà XGB từ chối.
+    bang[["do_tan", "do_tan_pf"]] = bang[["do_tan", "do_tan_pf"]].astype(float)
     nam = bang.basin.isin(["SI", "SP"])
     bang.loc[nam, ["doy_sin", "doy_cos"]] *= -1
     for c in LUU_VUC_COT:
