@@ -160,6 +160,7 @@ def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=Fal
                 for ep in epochs:
                     tong[lr, ep] += log[ep] * n_te
             dem += n_te
+            del mc_in  # giải phóng trước lần chuẩn hoá sau: mỗi bản 2,3 GB ở D2, giữ hai bản cùng lúc thì OOM
         lr, n_ep = min(tong, key=tong.get)
         mc = chuan_hoa(mau, tr)
         nets = [_train(mau, mc, np.where(tr)[0], n_ep, s, dev, lr=lr, du=du)[0] for s in seeds]
@@ -172,4 +173,5 @@ def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=Fal
                                  "lead_h": np.asarray(LEADS)[j], "lat": la[i, j], "lon": lo[i, j], "fold": name}))
         chon.append({"fold": name, "lr": lr, "n_epoch": n_ep, "err_trong": tong[lr, n_ep] / dem, "n_train": int(tr.sum()),
                      "n_tham_so": sum(p.numel() for p in nets[0].parameters())})
+        del mc, nets
     return pd.concat(out, ignore_index=True), pd.DataFrame(chon)
