@@ -80,3 +80,18 @@ def test_chay_b6_nhan_chia_va_chi_cham_mask():
     chia = [("x", s != 2025, (s == 2025) & (np.arange(len(s)) % 2 == 0))]
     tr, chon = chay_b6(m, None, dev=torch.device("cpu"), du=True, chia=chia, chi_danh_gia=np.arange(len(s)) % 2 == 0, **NHO)
     assert set(tr.fold) == {"x"} and set(tr.sid) <= set(m.khoa.sid[chia[0][2]])
+
+
+def test_chay_b6_luu_tam_va_chay_tiep(tmp_path, monkeypatch):
+    """Lưu kết quả từng fold; chạy lại thì đọc fold đã xong, không train lại, ra đúng kết quả cũ."""
+    import stormtrack.b6_tianxing as b6
+    m = _mau(n_mua=4)
+    tr1, chon1 = chay_b6(m, "loso", dev=torch.device("cpu"), du=True, tam=tmp_path, **NHO)
+    assert len(list(tmp_path.glob("fold_*.csv"))) == len(chon1)
+
+    def cam(*a, **k):
+        raise AssertionError("không được train lại fold đã lưu")
+    monkeypatch.setattr(b6, "_train", cam)
+    tr2, chon2 = chay_b6(m, "loso", dev=torch.device("cpu"), du=True, tam=tmp_path, **NHO)
+    assert np.allclose(tr1.lat, tr2.lat) and np.allclose(tr1.lon, tr2.lon) and (tr1.fold.astype(str) == tr2.fold.astype(str)).all()
+    assert np.allclose(chon1.err_trong, chon2.err_trong)

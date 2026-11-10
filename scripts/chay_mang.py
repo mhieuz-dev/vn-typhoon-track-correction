@@ -127,7 +127,8 @@ def main():
     print(f"{len(mau.khoa)} mẫu, đích theo hạn {mau.co_dich.sum(0).tolist()}, dựng {time.time() - t:.0f} s", flush=True)
     if a.bien_the.startswith("TXTC"):
         from stormtrack.b6_tianxing import chay_b6
-        tr, chon = chay_b6(mau, a.thiet_ke, dev=dev, du=a.bien_the == "TXTCr", chia=chia, chi_danh_gia=wp)
+        tr, chon = chay_b6(mau, a.thiet_ke, dev=dev, du=a.bien_the == "TXTCr", chia=chia, chi_danh_gia=wp,
+                           tam=out / f"tam_{a.bien_the}_{a.thiet_ke}{hau_to}")
     else:
         from stormtrack.huan_luyen import chay_mang
         tr, chon = chay_mang(mau, a.thiet_ke, tat=frozenset(TAT[a.bien_the]), ten=a.bien_the, dev=dev, chia=chia,
