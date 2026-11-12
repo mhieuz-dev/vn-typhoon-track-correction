@@ -71,7 +71,8 @@ def main():
           f"{m.atcf_id.nunique()} mã", flush=True)
     log = out / "log.csv"
     xong = set(pd.read_csv(log).atcf_id) if log.exists() else set()
-    ids = sorted(set(m.atcf_id.dropna()) - xong)
+    # WP trước: D0 (WP 2021-2025) chứa mọi mẫu test nên cần sớm nhất
+    ids = sorted(set(m.atcf_id.dropna()) - xong, key=lambda i: (not i.startswith("WP"), i))
     with ThreadPoolExecutor(12) as ex:   # máy chủ giới hạn từng kết nối (đo 46-128 KB/s), nhiều luồng mới nhanh
         futs = [ex.submit(tai, i, out / f"{i}.dat.gz") for i in ids]
         for k, f in enumerate(as_completed(futs), 1):
