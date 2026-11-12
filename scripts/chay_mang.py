@@ -30,12 +30,19 @@ TAT = {"NET": (), "NET-anh": ("anh",), "NET-o": ("o",), "NET-dan": ("dan",), "NE
 SEED_KHAC = {"NET-s2": dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)}
 
 
-def _op(inits, env, sst, ten):
+def _op(inits, env, sst, ten, nen=PANGU):
     """Đổi nguồn t0 của tầng ten (D0 là WP 2021-2025) sang vận hành: inits theo CARQ (bỏ mẫu không ghép được, in số và
     lý do), môi trường hạn 0 tính quanh CARQ (ghi nhãn "op" trong file, đổi thành "best" là nhãn hạn 0 mà
     bang_dac_trung đọc), SST quanh CARQ, độ lệch CARQ trừ best track để dời tâm ảnh Himawari đã cắt quanh best track.
     Trả (inits, env, sst, qua_khu, thư mục ô hạn 0, lệch ảnh)."""
     op, loai = ap_op(inits, read_csv_t0(VH / "op_t0.csv"))
+    # ca vượt cận bất biến của tracker mà bám lại với đoán đầu CARQ ra quỹ đạo khác (hoặc không kiểm được) thì loại,
+    # vì môi trường các hạn sau đã tính quanh quỹ đạo cũ (scripts/bam_lai_co.py)
+    dq = read_csv_t0(VH / "doi_quy_dao.csv")
+    bo = dq[(dq.model == nen) & (dq.ket_qua != "giu_nguyen")][["sid", "t0"]].assign(bo=True)
+    op = op.merge(bo, on=["sid", "t0"], how="left")
+    loai = pd.concat([loai, op[op.bo.notna()][["sid", "t0"]].assign(ly_do="doi_quy_dao_tracker")], ignore_index=True)
+    op = op[op.bo.isna()].drop(columns="bo").reset_index(drop=True)
     print(f"{ten} vận hành: giữ {len(op)}/{len(inits)}, loại {loai.ly_do.value_counts().to_dict()}", flush=True)
     e0 = read_csv_t0(VH / f"moi_truong_{ten}" / "dac_trung.csv")
     assert set(e0.model) == {"op"} and (e0.lead_h == 0).all()
@@ -54,7 +61,7 @@ def tai_mau(van_hanh=False, nen=PANGU):
     sst = read_csv_t0(ROOT / "du_lieu" / "sst" / "sst_t0.csv")
     o0 = qk = lech = None
     if van_hanh:
-        inits, env, sst, qk, o0, lech = _op(inits, env, sst, "D0")
+        inits, env, sst, qk, o0, lech = _op(inits, env, sst, "D0", nen)
     return dung_mau(inits, tracks, env, storms, sst, ROOT / "du_lieu" / "himawari", ROOT / "du_lieu" / "moi_truong" / "o",
                     thu_muc_o0=o0, qua_khu=qk, lech_anh=lech, nen=nen)
 
@@ -78,7 +85,7 @@ def _tang_moi(t, van_hanh=False, nen=PANGU):
     inits, tracks, env, storms, sst = _nguon_moi(t)
     o0 = qk = lech = None
     if van_hanh:
-        inits, env, sst, qk, o0, lech = _op(inits, env, sst, t)
+        inits, env, sst, qk, o0, lech = _op(inits, env, sst, t, nen)
     m = dung_mau(inits, tracks, env, storms, sst, mr / f"himawari_{t}", mr / f"moi_truong_{t}" / "o",
                  thu_muc_o0=o0, qua_khu=qk, lech_anh=lech, nen=nen)
     k = m.khoa.merge(inits[["sid", "t0", "basin"]], on=["sid", "t0"], how="left")
