@@ -40,10 +40,23 @@ def _ngay(p, rows):
 def main():
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tang", choices=["D1", "D2"], help="tầng mở rộng bước 5b")
+    ap.add_argument("--tang", choices=["D0", "D1", "D2"], help="tầng mở rộng bước 5b (D0 chỉ dùng với --van-hanh)")
+    ap.add_argument("--van-hanh", action="store_true", help="bước 5c: SST quanh vị trí CARQ thay cho best track")
     a = ap.parse_args()
     global OUT
-    if a.tang:
+    assert a.tang or not a.van_hanh, "--van-hanh cần --tang"
+    if a.van_hanh:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("tai_moi_truong_op", Path(__file__).parent / "tai_moi_truong_op.py")
+        tmo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tmo)
+        from stormtrack.fetch import BAN_CAU_NAM
+        OUT = ROOT / "du_lieu" / "van_hanh" / f"sst_{a.tang}.csv"
+        inits = tmo.inits_op(a.tang)
+        # tra SST theo vĩ độ THẬT: inits_op đã lật gương bán cầu Nam
+        inits.loc[inits.basin.isin(BAN_CAU_NAM), "lat0"] *= -1
+    elif a.tang:
+        assert a.tang != "D0", "D0 thường chạy không có --tang"
         from stormtrack.fetch import BAN_CAU_NAM
         from stormtrack.mo_rong import mau_tang
         OUT = ROOT / "du_lieu" / "mo_rong" / f"sst_{a.tang}.csv"

@@ -26,12 +26,13 @@ COLS = ["sid", "t0", "lead_h", "model", "vi_tri", "lat", "lon", "steer_u", "stee
         "shear_u", "shear_v", "trang_thai"]
 
 
-def positions(inits, tracks, lead_h, box_nen=BOX_NEN):
-    """Vị trí tính đặc trưng: hạn 0 là best track t0 (model "best"); hạn L là vị trí dự báo của từng mô hình,
-    NaN giữ nguyên khi mô hình mất dấu."""
+def positions(inits, tracks, lead_h, box_nen=BOX_NEN, nhan0="best"):
+    """Vị trí tính đặc trưng: hạn 0 là lat0, lon0 của inits (best track, hoặc CARQ khi nhan0="op"); hạn L là vị trí
+    dự báo của từng mô hình, NaN giữ nguyên khi mô hình mất dấu."""
     if lead_h == 0:
-        return pd.DataFrame({"sid": inits.sid.values, "t0": inits.t0.values, "lead_h": 0, "model": "best",
-                             "vi_tri": "best_t0", "lat": inits.lat0.values, "lon": inits.lon0.values, "ly_do": "ok"})
+        return pd.DataFrame({"sid": inits.sid.values, "t0": inits.t0.values, "lead_h": 0, "model": nhan0,
+                             "vi_tri": f"{nhan0}_t0", "lat": inits.lat0.values, "lon": inits.lon0.values,
+                             "ly_do": "ok"})
     keys = ["model", "sid", "t0"]
     # đủ mọi (mẫu, mô hình): mô hình không có file ở t0 vẫn có dòng "khong_file" để phép ghép không lặng lẽ bỏ
     grid = inits[["sid", "t0"]].merge(pd.DataFrame({"model": list(MODELS)}), how="cross")
@@ -51,20 +52,21 @@ def positions(inits, tracks, lead_h, box_nen=BOX_NEN):
                          "vi_tri": tr.model.values, "lat": tr.lat.values, "lon": tr.lon.values, "ly_do": ly_do})
 
 
-def job(t0, inits, tracks, o_dir, lay=None, box_nen=BOX_NEN):
+def job(t0, inits, tracks, o_dir, lay=None, box_nen=BOX_NEN, leads=None, nhan0="best"):
     """Trả (t0, None) khi có lỗi (mạng, giải mã, kiểm giá trị) để t0 không vào log và được làm lại ở lần sau."""
     try:
-        return _job(t0, inits, tracks, o_dir, lay, box_nen)
+        return _job(t0, inits, tracks, o_dir, lay, box_nen, leads, nhan0)
     except Exception as e:
         print(f"{t0}: {type(e).__name__}: {e}", flush=True)
         return t0, None
 
 
-def _job(t0, inits, tracks, o_dir, lay=None, box_nen=BOX_NEN):
-    """lay(t0, lead) trả Dataset trường như gfs.fetch_fields (mặc định chính nó); box_nen là ô cắt của dữ liệu nền."""
+def _job(t0, inits, tracks, o_dir, lay=None, box_nen=BOX_NEN, leads=None, nhan0="best"):
+    """lay(t0, lead) trả Dataset trường như gfs.fetch_fields (mặc định chính nó); box_nen là ô cắt của dữ liệu nền.
+    leads mặc định LEADS; leads=(0,) chỉ tính hạn 0 (ghi file npz vào o_dir riêng, đừng ghi đè ô các hạn khác)."""
     rows, patches = [], {}
-    for lead in LEADS:
-        pos = positions(inits, tracks, lead, box_nen)
+    for lead in LEADS if leads is None else leads:
+        pos = positions(inits, tracks, lead, box_nen, nhan0)
         if pos.empty:
             continue
         ds = (lay or fetch_fields)(t0, lead)

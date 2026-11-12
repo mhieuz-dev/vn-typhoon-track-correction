@@ -83,3 +83,15 @@ def test_job_statuses(monkeypatch, tmp_path):
     _, df = mod.job(T0, INITS, TRACKS, tmp_path)
     s = df.set_index(["lead_h", "model"]).trang_thai
     assert s[(24, "PANG_v100")] == "ok" and s[(24, "GRAP_v100")] == "mat_dau" and s[(24, "FOUR_v200")] == "khong_file"
+
+
+def test_job_chi_han0_nhan_op(tmp_path):
+    # bước 5c: tính lại riêng hạn 0 quanh vị trí CARQ, nhãn "op", chỉ tải trường hạn 0
+    mod = _load("tai_moi_truong")
+    goi = []
+    lay = lambda t0, lead: goi.append(lead) or _fake_ds()
+    _, df = mod.job(T0, INITS, TRACKS, tmp_path, lay=lay, leads=(0,), nhan0="op")
+    assert goi == [0] and df.model.tolist() == ["op"] and df.vi_tri.tolist() == ["op_t0"]
+    assert df.trang_thai.tolist() == ["ok"]
+    d = np.load(tmp_path / f"S1_{T0:%Y%m%d%H}.npz")
+    assert d.files == ["lead_0"]
