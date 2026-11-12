@@ -37,11 +37,25 @@ def _ten(sid, t0):
     return f"{sid}_{pd.Timestamp(t0):%Y%m%d%H}.npz"
 
 
-def _anh(path):
+def dich_anh(bt, dlat, dlon, res=0.04):
+    """Dời ô ảnh (khung, 256, 256) trên lưới kinh vĩ đều res độ (hàng 0 ở phía bắc, himawari.crop_bt) sang tâm mới
+    lệch dlat, dlon độ so với tâm cũ (đầu vào vận hành: CARQ trừ best track). Dải mép không có ảnh lấy giá trị mép
+    (vài chục km ở rìa ô rộng khoảng 1.100 km), để khung không bị coi là thiếu."""
+    dr, dc = int(round(dlat / res)), int(round(dlon / res))
+    n_r, n_c = bt.shape[-2:]
+    r = np.clip(np.arange(n_r) - dr, 0, n_r - 1)
+    c = np.clip(np.arange(n_c) + dc, 0, n_c - 1)
+    return bt[..., r[:, None], c[None, :]]
+
+
+def _anh(path, lech=None):
     if not path.exists():
         return np.zeros((3, 128, 128), np.float32), np.ones(3, np.float32)
     d = np.load(path)
-    bt = d["bt"].astype(np.float32).reshape(3, 128, 2, 128, 2).mean(axis=(2, 4))
+    bt = d["bt"].astype(np.float32)
+    if lech is not None:
+        bt = dich_anh(bt, *lech)
+    bt = bt.reshape(3, 128, 2, 128, 2).mean(axis=(2, 4))
     thieu = (d["nan_frac"] > NAN_TOI_DA) | ~np.isfinite(bt).all(axis=(1, 2))
     bt[thieu] = np.nan
     return bt, thieu.astype(np.float32)
@@ -65,9 +79,10 @@ def _o(path, path0=None):
     return o, thieu.astype(np.float32)
 
 
-def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o, thu_muc_o0=None, qua_khu=None):
-    """Một mẫu mỗi (sid, t0) mà Pangu còn bám ở ít nhất một hạn trong LEADS. thu_muc_o0, qua_khu: đầu vào vận hành
-    (ô gió hạn 0 quanh CARQ, gió và chuyển động quá khứ từ CARQ); None thì như cũ."""
+def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o, thu_muc_o0=None, qua_khu=None, lech_anh=None):
+    """Một mẫu mỗi (sid, t0) mà Pangu còn bám ở ít nhất một hạn trong LEADS. thu_muc_o0, qua_khu, lech_anh: đầu vào
+    vận hành (ô gió hạn 0 quanh CARQ, gió và chuyển động quá khứ từ CARQ, bảng sid, t0, dlat, dlon để dời tâm ảnh từ
+    best track sang CARQ); None thì như cũ."""
     bang = pd.concat([bang_dac_trung(inits, tracks, env, storms, L, qua_khu=qua_khu) for L in LEADS],
                      ignore_index=True)
     bang = bang.merge(sst[["sid", "t0", *SST]], on=["sid", "t0"], how="left")
@@ -87,8 +102,9 @@ def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o, thu_muc_o0
         keys = pd.MultiIndex.from_frame(b[["sid", "t0"]].assign(lead_h=L))
         pangu[b["index"], j] = pg.reindex(keys).to_numpy(np.float32)
     anh, anh_thieu, o, o_thieu = [], [], [], []
+    lech = {} if lech_anh is None else {(r.sid, pd.Timestamp(r.t0)): (r.dlat, r.dlon) for r in lech_anh.itertuples()}
     for sid, t0 in zip(khoa.sid, khoa.t0):
-        a, at = _anh(Path(thu_muc_anh) / _ten(sid, t0))
+        a, at = _anh(Path(thu_muc_anh) / _ten(sid, t0), lech.get((sid, pd.Timestamp(t0))))
         g, gt = _o(Path(thu_muc_o) / _ten(sid, t0), None if thu_muc_o0 is None else Path(thu_muc_o0) / _ten(sid, t0))
         anh.append(a), anh_thieu.append(at), o.append(g), o_thieu.append(gt)
     return MauMang(khoa, np.stack(anh), np.stack(anh_thieu), np.stack(o), np.stack(o_thieu), tinh, han, dich,

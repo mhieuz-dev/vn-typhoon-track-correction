@@ -33,14 +33,16 @@ SEED_KHAC = {"NET-s2": dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)}
 def _op(inits, env, sst, ten):
     """Đổi nguồn t0 của tầng ten (D0 là WP 2021-2025) sang vận hành: inits theo CARQ (bỏ mẫu không ghép được, in số và
     lý do), môi trường hạn 0 tính quanh CARQ (ghi nhãn "op" trong file, đổi thành "best" là nhãn hạn 0 mà
-    bang_dac_trung đọc), SST quanh CARQ. Trả (inits, env, sst, qua_khu, thư mục ô hạn 0)."""
+    bang_dac_trung đọc), SST quanh CARQ, độ lệch CARQ trừ best track để dời tâm ảnh Himawari đã cắt quanh best track.
+    Trả (inits, env, sst, qua_khu, thư mục ô hạn 0, lệch ảnh)."""
     op, loai = ap_op(inits, read_csv_t0(VH / "op_t0.csv"))
     print(f"{ten} vận hành: giữ {len(op)}/{len(inits)}, loại {loai.ly_do.value_counts().to_dict()}", flush=True)
     e0 = read_csv_t0(VH / f"moi_truong_{ten}" / "dac_trung.csv")
     assert set(e0.model) == {"op"} and (e0.lead_h == 0).all()
     env = pd.concat([env[env.model != "best"], e0.assign(model="best")], ignore_index=True)
-    return (op, env, read_csv_t0(VH / f"sst_{ten}.csv"), qua_khu_op(op, op[["sid", "t0"]]),
-            VH / f"moi_truong_{ten}" / "o")
+    lech = op[["sid", "t0"]].assign(dlat=op.lat0 - op.lat0_bt, dlon=(op.lon0 - op.lon0_bt + 180) % 360 - 180)
+    sst = None if sst is None else read_csv_t0(VH / f"sst_{ten}.csv")
+    return op, env, sst, qua_khu_op(op, op[["sid", "t0"]]), VH / f"moi_truong_{ten}" / "o", lech
 
 
 def tai_mau(van_hanh=False):
@@ -50,11 +52,11 @@ def tai_mau(van_hanh=False):
         inits[["sid", "t0"]], on=["sid", "t0"])
     env = read_csv_t0(ROOT / "du_lieu" / "moi_truong" / "dac_trung.csv")
     sst = read_csv_t0(ROOT / "du_lieu" / "sst" / "sst_t0.csv")
-    o0 = qk = None
+    o0 = qk = lech = None
     if van_hanh:
-        inits, env, sst, qk, o0 = _op(inits, env, sst, "D0")
+        inits, env, sst, qk, o0, lech = _op(inits, env, sst, "D0")
     return dung_mau(inits, tracks, env, storms, sst, ROOT / "du_lieu" / "himawari", ROOT / "du_lieu" / "moi_truong" / "o",
-                    thu_muc_o0=o0, qua_khu=qk)
+                    thu_muc_o0=o0, qua_khu=qk, lech_anh=lech)
 
 
 def _nguon_moi(t):
@@ -74,11 +76,11 @@ def _tang_moi(t, van_hanh=False):
     """Mẫu mạng của một tầng mở rộng (D1 hoặc D2); season là năm dương lịch của t0 để chia theo ngày."""
     mr = ROOT / "du_lieu" / "mo_rong"
     inits, tracks, env, storms, sst = _nguon_moi(t)
-    o0 = qk = None
+    o0 = qk = lech = None
     if van_hanh:
-        inits, env, sst, qk, o0 = _op(inits, env, sst, t)
+        inits, env, sst, qk, o0, lech = _op(inits, env, sst, t)
     m = dung_mau(inits, tracks, env, storms, sst, mr / f"himawari_{t}", mr / f"moi_truong_{t}" / "o",
-                 thu_muc_o0=o0, qua_khu=qk)
+                 thu_muc_o0=o0, qua_khu=qk, lech_anh=lech)
     k = m.khoa.merge(inits[["sid", "t0", "basin"]], on=["sid", "t0"], how="left")
     assert len(k) == len(m.khoa) and k.basin.notna().all()
     k["season"] = k.t0.dt.year
@@ -97,14 +99,14 @@ def bang_tang(tang, van_hanh=False):
     env = read_csv_t0(ROOT / "du_lieu" / "moi_truong" / "dac_trung.csv")
     qk = None
     if van_hanh:
-        inits, env, _, qk, _ = _op(inits, env, None, "D0")
+        inits, env, _, qk, _, _ = _op(inits, env, None, "D0")
     b0 = pd.concat([bang_dac_trung(inits, tracks, env, storms, L, qua_khu=qk) for L in LEADS], ignore_index=True)
     parts = [b0.assign(basin="WP", khoi_tao_era5=0.0)]
     for t in {"D0": [], "D1": ["D1"], "D2": ["D1", "D2"]}[tang]:
         it, tr, ev, st, _ = _nguon_moi(t)
         qk = None
         if van_hanh:
-            it, ev, _, qk, _ = _op(it, ev, None, t)
+            it, ev, _, qk, _, _ = _op(it, ev, None, t)
         b = pd.concat([bang_dac_trung(it, tr, ev, st, L, qua_khu=qk) for L in LEADS], ignore_index=True)
         b = b.merge(it[["sid", "t0", "basin"]], on=["sid", "t0"], how="left").assign(season=lambda d: d.t0.dt.year)
         parts.append(b.assign(khoi_tao_era5=_era5(b, tr).astype(float)))

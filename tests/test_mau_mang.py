@@ -165,3 +165,26 @@ def test_qua_khu_truyen_xuong_bang_dac_trung(tmp_path):
                        "v24": [4.0]})
     m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, qua_khu=qk)
     assert m.tinh[0, COT_TINH.index("gio0")] == 45.0 and m.tinh[0, COT_TINH.index("v24")] == 4.0
+
+
+def test_dich_anh_doi_tam_sang_carq():
+    # ô 256x256 lưới 0,04 độ, hàng 0 ở phía bắc: tâm mới lệch bắc 0,08 độ, đông 0,12 độ thì ảnh trượt xuống 2 hàng,
+    # sang trái 3 cột; dải mép không có ảnh lấy giá trị mép
+    from stormtrack.mau_mang import dich_anh
+    bt = np.arange(3 * 256 * 256, dtype=np.float32).reshape(3, 256, 256)
+    out = dich_anh(bt, dlat=0.08, dlon=0.12)
+    np.testing.assert_array_equal(out[:, 2:, :253], bt[:, :254, 3:])
+    np.testing.assert_array_equal(out[:, 0, :253], bt[:, 0, 3:])
+    np.testing.assert_array_equal(out[:, 5, 253:], np.repeat(bt[:, 3, 255:256], 3, axis=1))
+    np.testing.assert_array_equal(dich_anh(bt, 0.0, 0.0), bt)
+
+
+def test_dung_mau_doi_tam_anh_khi_co_lech(tmp_path):
+    from stormtrack.mau_mang import dich_anh
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    lech = pd.DataFrame({"sid": ["S1"], "t0": [T0], "dlat": [0.4], "dlon": [-0.2]})
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, lech_anh=lech)
+    goc = np.load(a / f"S1_{T0:%Y%m%d%H}.npz")["bt"].astype(np.float32)
+    ky_vong = dich_anh(goc, 0.4, -0.2).reshape(3, 128, 2, 128, 2).mean(axis=(2, 4))
+    np.testing.assert_allclose(m.anh[0], ky_vong, rtol=1e-6)
