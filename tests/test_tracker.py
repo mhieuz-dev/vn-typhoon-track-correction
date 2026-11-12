@@ -128,3 +128,24 @@ def test_track_pmin_is_raw_minimum_near_center():
     tr = track(f, 15, 120)
     raw_min = float(f[0].sel(latitude=slice(16, 14), longitude=slice(119, 121)).min()) / 100
     assert tr.pmin_hpa.iloc[0] == pytest.approx(raw_min, abs=1e-3)
+
+
+def test_doi_doan_dau_trong_can_250km_khong_doi_quy_dao():
+    # bước 5c: hai tâm hợp lệ luôn cách nhau trên 500 km, nên khi (tâm cũ tới đoán cũ) + (đoán mới tới đoán cũ)
+    # không quá 250 km thì tâm hạn 0, và do đó cả quỹ đạo, giữ nguyên. Hai áp thấp cách nhau khoảng 750 km.
+    steps = [[(15, 120 - 0.3 * i, 30), (15, 127, 25)] for i in range(21)]
+    goc = track(_field(steps), 15.3, 120.2)                      # đoán cũ cách tâm A khoảng 39 km
+    d_a = great_circle_km(goc.lat.iloc[0], goc.lon.iloc[0], 15.3, 120.2)
+    moi_lat, moi_lon = 15.3, 121.9                               # đoán mới dời về phía B khoảng 182 km
+    delta = great_circle_km(15.3, 120.2, moi_lat, moi_lon)
+    assert d_a + delta <= 250
+    moi = track(_field(steps), moi_lat, moi_lon)
+    np.testing.assert_array_equal(goc.to_numpy(), moi.to_numpy())
+
+
+def test_doi_doan_dau_vuot_can_co_the_doi_quy_dao():
+    # phản ví dụ ngoài cận: đoán mới gần B hơn thì tracker bám B
+    steps = [[(15, 120 - 0.3 * i, 30), (15, 127, 25)] for i in range(21)]
+    goc = track(_field(steps), 15.3, 120.2)
+    moi = track(_field(steps), 15.0, 125.0)
+    assert abs(goc.lon.iloc[0] - 120) < 0.3 and abs(moi.lon.iloc[0] - 127) < 0.3
