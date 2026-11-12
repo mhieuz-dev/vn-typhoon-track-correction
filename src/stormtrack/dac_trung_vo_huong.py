@@ -19,6 +19,9 @@ COT_DAC_TRUNG = (
     "lechL_u", "lechL_v",
 )
 MS = 1000 / (12 * 3600)
+# Bước 5c, NET sửa mô hình nền khác Pangu: hai ô "g", "f" là hai mô hình còn lại trừ nền; độ tản "pf" là nền với ô "f"
+# (mô hình có ở mọi mùa của tầng: GraphCast không có 2021, D1 không có GraphCast).
+KHAC = {PANGU: ("GRAP_v100", "FOUR_v200"), "GRAP_v100": (PANGU, "FOUR_v200"), "FOUR_v200": ("GRAP_v100", PANGU)}
 
 
 def _qua_khu(storms, keys):
@@ -53,11 +56,12 @@ def _moi_truong(env, model, lead, suffix):
         columns={c: f"{c.split('_')[0]}{suffix}_{c.split('_')[1]}" for c in MOI_TRUONG})
 
 
-def bang_dac_trung(inits, tracks, env, storms, lead_h, qua_khu=None):
+def bang_dac_trung(inits, tracks, env, storms, lead_h, qua_khu=None, nen=PANGU):
     """Một dòng mỗi (sid, t0) mà Pangu còn bám ở lead_h: khoá, season, COT_DAC_TRUNG, mục tiêu de_km, dn_km (vị trí
     thật trừ Pangu, km đông/bắc; NaN khi không có điểm best track "tc" ở t0 + lead_h). qua_khu: bảng sid, t0, gio0,
-    u12, v12, u24, v24 tính sẵn (đầu vào vận hành từ CARQ); None thì lấy từ best track như cũ."""
-    pg = tracks[tracks.model == PANGU]
+    u12, v12, u24, v24 tính sẵn (đầu vào vận hành từ CARQ); None thì lấy từ best track như cũ. nen: mô hình được sửa
+    (mặc định Pangu; tên cột p_* giữ nguyên nhưng là của nền)."""
+    pg = tracks[tracks.model == nen]
     pL = pg[(pg.lead_h == lead_h)].dropna(subset=["lat", "lon"])
     b = them_mua(inits[["sid", "t0", "lat0", "lon0"]], storms).merge(pL[["sid", "t0", "lat", "lon", "pmin_hpa"]],
                                                                      on=["sid", "t0"])
@@ -74,7 +78,7 @@ def bang_dac_trung(inits, tracks, env, storms, lead_h, qua_khu=None):
     b = b.merge(pg[pg.lead_h == 0][["sid", "t0", "pmin_hpa"]].rename(columns={"pmin_hpa": "p_pmin0"}),
                 on=["sid", "t0"], how="left")
     trL = tracks[tracks.model.isin(MODELS) & (tracks.lead_h == lead_h)]
-    for model, p in (("GRAP_v100", "g"), ("FOUR_v200", "f")):
+    for model, p in zip(KHAC[nen], ("g", "f")):
         o = trL[trL.model == model][["sid", "t0", "lat", "lon"]].rename(columns={"lat": "la_o", "lon": "lo_o"})
         b = b.merge(o, on=["sid", "t0"], how="left")
         x, y = _east_north_km(b.lat, b.lon, b.la_o, b.lo_o)
@@ -83,13 +87,13 @@ def bang_dac_trung(inits, tracks, env, storms, lead_h, qua_khu=None):
     b = b.merge(_do_tan(trL), on=["sid", "t0"], how="left")
     # GraphCast không có năm 2021, nên độ phân tán dùng cho mô hình chính chỉ lấy Pangu và FourCastNet để cùng nghĩa
     # ở mọi mùa
-    pf = _do_tan(trL[trL.model.isin([PANGU, "FOUR_v200"])]).rename(columns={"do_tan": "do_tan_pf"})
+    pf = _do_tan(trL[trL.model.isin([nen, KHAC[nen][1]])]).rename(columns={"do_tan": "do_tan_pf"})
     b = b.merge(pf, on=["sid", "t0"], how="left")
     b = b.merge(_moi_truong(env, "best", 0, "0"), on=["sid", "t0"], how="left")
-    b = b.merge(_moi_truong(env, PANGU, lead_h, "L"), on=["sid", "t0"], how="left")
-    lg = lech_gio(mv[(mv.model == PANGU) & (mv.lead_h == lead_h)], env)
+    b = b.merge(_moi_truong(env, nen, lead_h, "L"), on=["sid", "t0"], how="left")
+    lg = lech_gio(mv[(mv.model == nen) & (mv.lead_h == lead_h)], env)
     b = b.merge(lg[["sid", "t0", "dv_u", "dv_v"]].rename(columns={"dv_u": "lechL_u", "dv_v": "lechL_v"}),
                 on=["sid", "t0"], how="left")
-    tgt = sai_lech_km(pL.assign(model=PANGU), storms)[["sid", "t0", "de_km", "dn_km"]]
+    tgt = sai_lech_km(pL.assign(model=nen), storms)[["sid", "t0", "de_km", "dn_km"]]
     b = b.merge(tgt, on=["sid", "t0"], how="left")
     return b[["sid", "t0", "lead_h", "season", *COT_DAC_TRUNG, "de_km", "dn_km"]].reset_index(drop=True)

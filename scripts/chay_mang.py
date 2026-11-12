@@ -14,7 +14,7 @@ from dataclasses import replace
 
 from stormtrack.cv import SEASONS, folds, folds_tang, them_mua
 from stormtrack.ibtracs import init_times, load_storms
-from stormtrack.mau_mang import dung_mau, noi_mau, them_luu_vuc
+from stormtrack.mau_mang import PANGU, dung_mau, loc_mau, noi_mau, them_luu_vuc
 from stormtrack.mo_rong import bao_tang, mau_tang
 from stormtrack.nhat_ky import read_csv_t0
 from stormtrack.van_hanh import ap_op, qua_khu_op
@@ -45,7 +45,7 @@ def _op(inits, env, sst, ten):
     return op, env, sst, qua_khu_op(op, op[["sid", "t0"]]), VH / f"moi_truong_{ten}" / "o", lech
 
 
-def tai_mau(van_hanh=False):
+def tai_mau(van_hanh=False, nen=PANGU):
     storms = load_storms(WP, SEASONS)
     inits = them_mua(init_times(storms), storms)
     tracks = pd.read_csv(ROOT / "ket_qua" / "quy_dao_nen.csv", parse_dates=["t0"]).merge(
@@ -56,7 +56,7 @@ def tai_mau(van_hanh=False):
     if van_hanh:
         inits, env, sst, qk, o0, lech = _op(inits, env, sst, "D0")
     return dung_mau(inits, tracks, env, storms, sst, ROOT / "du_lieu" / "himawari", ROOT / "du_lieu" / "moi_truong" / "o",
-                    thu_muc_o0=o0, qua_khu=qk, lech_anh=lech)
+                    thu_muc_o0=o0, qua_khu=qk, lech_anh=lech, nen=nen)
 
 
 def _nguon_moi(t):
@@ -72,7 +72,7 @@ def _era5(k, tracks):
     return k.merge(kt[["sid", "t0", "khoi_tao"]], on=["sid", "t0"], how="left").khoi_tao.eq("era5").to_numpy()
 
 
-def _tang_moi(t, van_hanh=False):
+def _tang_moi(t, van_hanh=False, nen=PANGU):
     """Mẫu mạng của một tầng mở rộng (D1 hoặc D2); season là năm dương lịch của t0 để chia theo ngày."""
     mr = ROOT / "du_lieu" / "mo_rong"
     inits, tracks, env, storms, sst = _nguon_moi(t)
@@ -80,7 +80,7 @@ def _tang_moi(t, van_hanh=False):
     if van_hanh:
         inits, env, sst, qk, o0, lech = _op(inits, env, sst, t)
     m = dung_mau(inits, tracks, env, storms, sst, mr / f"himawari_{t}", mr / f"moi_truong_{t}" / "o",
-                 thu_muc_o0=o0, qua_khu=qk, lech_anh=lech)
+                 thu_muc_o0=o0, qua_khu=qk, lech_anh=lech, nen=nen)
     k = m.khoa.merge(inits[["sid", "t0", "basin"]], on=["sid", "t0"], how="left")
     assert len(k) == len(m.khoa) and k.basin.notna().all()
     k["season"] = k.t0.dt.year
@@ -120,12 +120,13 @@ def bang_tang(tang, van_hanh=False):
     return bang
 
 
-def tai_mau_tang(tang, van_hanh=False):
-    """D0 là đúng mẫu bước 5 (WP 2021-2025) thêm cột lưu vực; D1 thêm lưu vực khác 2021-2025; D2 thêm 2018-2020."""
-    d0 = tai_mau(van_hanh)
+def tai_mau_tang(tang, van_hanh=False, nen=PANGU):
+    """D0 là đúng mẫu bước 5 (WP 2021-2025) thêm cột lưu vực; D1 thêm lưu vực khác 2021-2025; D2 thêm 2018-2020.
+    nen: mô hình được sửa (bước 5c; GraphCast chỉ có ở D0 từ 2022)."""
+    d0 = tai_mau(van_hanh, nen)
     d0 = them_luu_vuc(replace(d0, khoa=d0.khoa.assign(basin="WP")), np.full(len(d0.khoa), "WP"), np.zeros(len(d0.khoa), bool))
     them = {"D0": [], "D1": ["D1"], "D2": ["D1", "D2"]}[tang]
-    mau = noi_mau([d0, *(_tang_moi(t, van_hanh) for t in them)])
+    mau = noi_mau([d0, *(_tang_moi(t, van_hanh, nen) for t in them)])
     assert not mau.khoa.duplicated(["sid", "t0"]).any() and not (mau.khoa.t0.dt.year >= 2026).any()
     return mau
 
@@ -136,12 +137,17 @@ def main():
     ap.add_argument("--thiet-ke", required=True, choices=["loso", "thoi_gian"])
     ap.add_argument("--tang", choices=["D0", "D1", "D2"], help="bước 5b: tầng dữ liệu train")
     ap.add_argument("--dau-vao", choices=["best", "op"], default="best", help="bước 5c: nguồn đầu vào tại t0")
+    ap.add_argument("--nen", choices=["PANG_v100", "GRAP_v100", "FOUR_v200"], default=PANGU,
+                    help="bước 5c: mô hình AI được sửa")
+    ap.add_argument("--tu-nam", type=int, help="bước 5c: chỉ giữ mùa từ năm này (đối chứng cùng mẫu với GraphCast)")
     a = ap.parse_args()
     op = a.dau_vao == "op"
-    assert a.tang or not op, "đầu vào vận hành chỉ chạy theo tầng (--tang)"
-    out = ROOT / "ket_qua" / ("van_hanh" if op else "mo_rong") if a.tang else OUT
+    khac_mac_dinh = op or a.nen != PANGU or a.tu_nam
+    assert a.tang or not khac_mac_dinh, "các cờ bước 5c chỉ chạy theo tầng (--tang)"
+    out = ROOT / "ket_qua" / ("van_hanh" if khac_mac_dinh else "mo_rong") if a.tang else OUT
     hau_to = f"_{a.tang}" if a.tang else ""
-    ten = f"{a.bien_the}-op" if op else a.bien_the
+    ten = (a.bien_the + ("" if a.nen == PANGU else "-" + a.nen[:4]) + (f"-tu{a.tu_nam}" if a.tu_nam else "")
+           + ("-op" if op else ""))
     import torch
     from stormtrack.thiet_bi import thiet_bi
     dev = thiet_bi()
@@ -151,6 +157,7 @@ def main():
         from stormtrack.mau_mang import LUU_VUC_COT
         from stormtrack.xgb_hieu_chinh import X_COLS, chay_xgb
         assert a.tang, "XGB bước 4 chạy bằng scripts/chay_doi_chung.py"
+        assert a.nen == PANGU and not a.tu_nam, "XGB chỉ sửa Pangu trên toàn mẫu"
         bang = bang_tang(a.tang, op)
         tr, chon = chay_xgb(bang, a.thiet_ke, cols=[*X_COLS, *LUU_VUC_COT, "khoi_tao_era5"], tang=True)
         assert not tr.duplicated(["sid", "t0", "lead_h"]).any() and set(bang.basin) >= {"WP"}
@@ -158,8 +165,12 @@ def main():
         chon.to_csv(out / f"chon_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
         print(f"XGB {a.tang}: {len(bang)} dòng train+test, {len(tr)} dự báo, {time.time() - t:.0f} s")
         return
-    mau = tai_mau_tang(a.tang, op) if a.tang else tai_mau()
+    mau = tai_mau_tang(a.tang, op, a.nen) if a.tang else tai_mau()
+    if a.tu_nam:
+        mau = loc_mau(mau, mau.khoa.season.to_numpy() >= a.tu_nam)
     chia = folds_tang(mau.khoa, a.thiet_ke) if a.tang else folds(mau.khoa, a.thiet_ke)
+    # GraphCast không có 2021: lần giữ ra không có mẫu test thì bỏ (không thì dự báo trên tập rỗng sẽ lỗi)
+    chia = [c for c in chia if c[2].any()]
     wp = (mau.khoa.basin == "WP").to_numpy() if a.tang else None
     print(f"{len(mau.khoa)} mẫu, đích theo hạn {mau.co_dich.sum(0).tolist()}, dựng {time.time() - t:.0f} s", flush=True)
     if a.bien_the.startswith("TXTC"):

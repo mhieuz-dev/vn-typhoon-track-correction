@@ -188,3 +188,24 @@ def test_dung_mau_doi_tam_anh_khi_co_lech(tmp_path):
     goc = np.load(a / f"S1_{T0:%Y%m%d%H}.npz")["bt"].astype(np.float32)
     ky_vong = dich_anh(goc, 0.4, -0.2).reshape(3, 128, 2, 128, 2).mean(axis=(2, 4))
     np.testing.assert_allclose(m.anh[0], ky_vong, rtol=1e-6)
+
+
+def test_nen_graphcast_doc_o_va_vi_tri_cua_graphcast(tmp_path):
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    d = dict(np.load(o / f"S1_{T0:%Y%m%d%H}.npz"))
+    d |= {f"GRAP_v100_lead_{L}": np.full((16, 21, 21), float(L), np.float32) for L in LEADS}
+    np.savez(o / f"S1_{T0:%Y%m%d%H}.npz", **d)
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, nen="GRAP_v100")
+    assert (m.o[0, 3] == 72.0).all() and m.pangu[0, 2, 1] == pytest.approx(115.1)
+
+
+def test_loc_mau_giu_dung_hang():
+    from stormtrack.mau_mang import loc_mau, noi_mau
+    import test_huan_luyen as th
+    m = th._mau(n_mua=2)
+    k = m.khoa.season.to_numpy() != 2021
+    s = loc_mau(m, k)
+    assert len(s.khoa) == k.sum() and s.khoa.index.tolist() == list(range(k.sum()))
+    np.testing.assert_array_equal(s.tinh, m.tinh[k])
+    np.testing.assert_array_equal(noi_mau([loc_mau(m, ~k), s]).dich[k.sum() * 0:(~k).sum()], m.dich[~k])

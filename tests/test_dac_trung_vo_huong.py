@@ -113,3 +113,16 @@ def test_qua_khu_thay_the_duoc_bang_nguon_van_hanh():
     assert (b.gio0, b.u12, b.v12, b.u24, b.v24) == (45.0, 1.0, 2.0, 3.0, 4.0)
     mac_dinh = _bang().iloc[0]
     assert b.de_km == pytest.approx(mac_dinh.de_km) and b.p_dn == pytest.approx(mac_dinh.p_dn)
+
+
+def test_nen_graphcast_doi_moc_dich_va_cac_mo_hinh_khac():
+    # NET sửa GraphCast: đích, p_*, môi trường hạn L tính theo GraphCast; ô "g" là Pangu trừ nền, ô "f" là FourCastNet
+    tr = _tracks()
+    g = bang_dac_trung(_inits(), tr, _env(tr), _storms(), 72, nen="GRAP_v100").iloc[0]
+    p = _bang().iloc[0]
+    k = 111.195 * np.cos(np.radians(15 + 2.4))
+    assert g.de_km == pytest.approx(p.de_km - 0.1 * k, abs=0.5)
+    assert g.p_de == pytest.approx(p.p_de + 0.1 * 111.195 * np.cos(np.radians(15)), abs=0.5)
+    assert g.g_de == pytest.approx(-0.1 * k, abs=0.5) and g.f_de == pytest.approx(0.1 * k, abs=0.5)
+    pf = bang_dac_trung(_inits(), tr, _env(tr), _storms(), 72, nen="FOUR_v200").iloc[0]
+    assert pf.f_de == pytest.approx(-0.2 * k, abs=0.5) and pf.g_de == pytest.approx(-0.1 * k, abs=0.5)
