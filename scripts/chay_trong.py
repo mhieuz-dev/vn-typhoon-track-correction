@@ -19,17 +19,18 @@ def main():
     ap.add_argument("--bien-the", required=True, choices=list(CM.TAT))
     ap.add_argument("--thiet-ke", required=True, choices=["loso", "thoi_gian"])
     ap.add_argument("--tang", required=True, choices=["D0", "D1", "D2"])
-    ap.add_argument("--dau-vao", choices=["best", "op"], default="best")
+    ap.add_argument("--dau-vao", choices=["best", "op", "pp"], default="best")
     a = ap.parse_args()
     import torch
     from stormtrack.cv import folds_tang
     from stormtrack.huan_luyen import du_bao_trong
     from stormtrack.thiet_bi import thiet_bi
     op = a.dau_vao == "op"
-    out = ROOT / "ket_qua" / ("van_hanh" if op else "mo_rong")
-    ten = f"{a.bien_the}-op" if op else a.bien_the
+    out = ROOT / "ket_qua" / ("mo_rong" if a.dau_vao == "best" else "van_hanh")
+    ten = a.bien_the if a.dau_vao == "best" else f"{a.bien_the}-{a.dau_vao}"
     chon = pd.read_csv(out / f"chon_{ten}_{a.thiet_ke}_{a.tang}.csv", dtype={"fold": str})
     dev, t = thiet_bi(), time.time()
+    # pp: hàng train là đầu vào best track nên dự báo ngoài fold bên trong cũng dựng trên best track
     mau = CM.tai_mau_tang(a.tang, op)
     wp = (mau.khoa.basin == "WP").to_numpy()
     seeds = {"seeds": CM.SEED_KHAC[a.bien_the]["seeds"]} if a.bien_the in CM.SEED_KHAC else {}

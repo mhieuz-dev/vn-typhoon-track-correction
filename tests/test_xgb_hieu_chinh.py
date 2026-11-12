@@ -134,3 +134,21 @@ def test_xgb_tang_test_chi_wp_va_cham_trong_chi_wp(monkeypatch):
     tr, sel = xh.chay_xgb(b, "loso", tang=True)
     assert set(b.set_index(["sid", "t0"]).loc[list(zip(tr.sid, tr.t0))].basin) == {"WP"}
     assert all(c == {"WP"} for c in cham)
+
+
+def test_xgb_perfect_prog_train_bang_best_test_bang_op(monkeypatch):
+    # bước 5c: train trên đầu vào best track, dự báo bằng đầu vào vận hành của cùng mùa test
+    monkeypatch.setattr(xh, "LUOI", NHO[:1])
+    b = _bang(n=20).assign(basin="WP")
+    op = b.copy()
+    op["p_de"] = op.p_de + 1000.0   # đầu vào test khác hẳn để thấy đúng bảng nào được dùng
+    goi = []
+    real = xh._chon_va_du_bao
+
+    def rec(train, test, cols, *a):
+        goi.append((train.p_de.max(), test.p_de.min()))
+        return real(train, test, cols, *a)
+    monkeypatch.setattr(xh, "_chon_va_du_bao", rec)
+    tr, sel = xh.chay_xgb(b, "loso", tang=True, bang_test=op)
+    assert len(goi) == len(SEASONS) and all(a <= 0 < c for a, c in goi)
+    assert len(tr) == len(op)

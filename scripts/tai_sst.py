@@ -8,7 +8,7 @@ import requests
 import xarray as xr
 
 from stormtrack.ibtracs import init_times, load_storms
-from stormtrack.nhat_ky import append_csv, done_t0
+from stormtrack.nhat_ky import append_csv
 from stormtrack.sst import sst_quanh, url_sst
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,8 +66,9 @@ def main():
     else:
         inits = init_times(load_storms(WP, NAM))
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    xong = done_t0(OUT) if OUT.exists() else set()
-    con = inits[~inits.t0.isin(xong)]
+    # bỏ qua theo cặp (sid, t0): mẫu mới ở một t0 đã làm (ví dụ thêm CARQ) vẫn phải được tính
+    xong = set(map(tuple, pd.read_csv(OUT, parse_dates=["t0"])[["sid", "t0"]].values)) if OUT.exists() else set()
+    con = inits[[k not in xong for k in zip(inits.sid, inits.t0)]]
     nhom = {u: g[["sid", "t0", "lat0", "lon0"]].itertuples(index=False, name=None)
             for u, g in con.groupby(con.t0.map(url_sst))}
     print(f"{len(inits)} mẫu, còn {len(con)} mẫu, {len(nhom)} file", flush=True)

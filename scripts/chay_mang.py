@@ -138,23 +138,39 @@ def tai_mau_tang(tang, van_hanh=False, nen=PANGU):
     return mau
 
 
+def mau_pp(tang, nen, tu_nam, design):
+    """Perfect-prog (bước 5c): train trên mẫu tầng với đầu vào best track, test trên mẫu WP 2021-2025 với đầu vào vận
+    hành (CARQ). Nối hai mẫu để chuẩn hoá chỉ lấy thống kê từ hàng train rồi áp cho hàng test; lần giữ ra lấy mask
+    train từ phần best, mask test từ phần vận hành. Trả (mẫu nối, cách chia)."""
+    m_tr, m_te = tai_mau_tang(tang, False, nen), tai_mau_tang("D0", True, nen)
+    if tu_nam:
+        m_tr = loc_mau(m_tr, m_tr.khoa.season.to_numpy() >= tu_nam)
+        m_te = loc_mau(m_te, m_te.khoa.season.to_numpy() >= tu_nam)
+    n_tr, n_te = len(m_tr.khoa), len(m_te.khoa)
+    te_op = {name: te for name, _, te in folds_tang(m_te.khoa, design)}
+    chia = [(name, np.r_[tr, np.zeros(n_te, bool)], np.r_[np.zeros(n_tr, bool), te_op[name]])
+            for name, tr, _ in folds_tang(m_tr.khoa, design)]
+    return noi_mau([m_tr, m_te]), chia
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bien-the", required=True, choices=[*TAT, "TXTC", "TXTCr", "XGB"])
     ap.add_argument("--thiet-ke", required=True, choices=["loso", "thoi_gian"])
     ap.add_argument("--tang", choices=["D0", "D1", "D2"], help="bước 5b: tầng dữ liệu train")
-    ap.add_argument("--dau-vao", choices=["best", "op"], default="best", help="bước 5c: nguồn đầu vào tại t0")
+    ap.add_argument("--dau-vao", choices=["best", "op", "pp"], default="best",
+                    help="bước 5c: nguồn đầu vào tại t0 (pp: train best track, test vận hành)")
     ap.add_argument("--nen", choices=["PANG_v100", "GRAP_v100", "FOUR_v200"], default=PANGU,
                     help="bước 5c: mô hình AI được sửa")
     ap.add_argument("--tu-nam", type=int, help="bước 5c: chỉ giữ mùa từ năm này (đối chứng cùng mẫu với GraphCast)")
     a = ap.parse_args()
-    op = a.dau_vao == "op"
-    khac_mac_dinh = op or a.nen != PANGU or a.tu_nam
+    op, pp = a.dau_vao == "op", a.dau_vao == "pp"
+    khac_mac_dinh = op or pp or a.nen != PANGU or a.tu_nam
     assert a.tang or not khac_mac_dinh, "các cờ bước 5c chỉ chạy theo tầng (--tang)"
     out = ROOT / "ket_qua" / ("van_hanh" if khac_mac_dinh else "mo_rong") if a.tang else OUT
     hau_to = f"_{a.tang}" if a.tang else ""
     ten = (a.bien_the + ("" if a.nen == PANGU else "-" + a.nen[:4]) + (f"-tu{a.tu_nam}" if a.tu_nam else "")
-           + ("-op" if op else ""))
+           + ("-op" if op else "-pp" if pp else ""))
     import torch
     from stormtrack.thiet_bi import thiet_bi
     dev = thiet_bi()
@@ -166,16 +182,21 @@ def main():
         assert a.tang, "XGB bước 4 chạy bằng scripts/chay_doi_chung.py"
         assert a.nen == PANGU and not a.tu_nam, "XGB chỉ sửa Pangu trên toàn mẫu"
         bang = bang_tang(a.tang, op)
-        tr, chon = chay_xgb(bang, a.thiet_ke, cols=[*X_COLS, *LUU_VUC_COT, "khoi_tao_era5"], tang=True)
+        bang_test = bang_tang("D0", True) if pp else None
+        tr, chon = chay_xgb(bang, a.thiet_ke, cols=[*X_COLS, *LUU_VUC_COT, "khoi_tao_era5"], tang=True,
+                            bang_test=bang_test)
         assert not tr.duplicated(["sid", "t0", "lead_h"]).any() and set(bang.basin) >= {"WP"}
         tr.assign(thiet_ke=a.thiet_ke).to_csv(out / f"quy_dao_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
         chon.to_csv(out / f"chon_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
         print(f"XGB {a.tang}: {len(bang)} dòng train+test, {len(tr)} dự báo, {time.time() - t:.0f} s")
         return
-    mau = tai_mau_tang(a.tang, op, a.nen) if a.tang else tai_mau()
-    if a.tu_nam:
-        mau = loc_mau(mau, mau.khoa.season.to_numpy() >= a.tu_nam)
-    chia = folds_tang(mau.khoa, a.thiet_ke) if a.tang else folds(mau.khoa, a.thiet_ke)
+    if pp:
+        mau, chia = mau_pp(a.tang, a.nen, a.tu_nam, a.thiet_ke)
+    else:
+        mau = tai_mau_tang(a.tang, op, a.nen) if a.tang else tai_mau()
+        if a.tu_nam:
+            mau = loc_mau(mau, mau.khoa.season.to_numpy() >= a.tu_nam)
+        chia = folds_tang(mau.khoa, a.thiet_ke) if a.tang else folds(mau.khoa, a.thiet_ke)
     # GraphCast không có 2021: lần giữ ra không có mẫu test thì bỏ (không thì dự báo trên tập rỗng sẽ lỗi)
     chia = [c for c in chia if c[2].any()]
     wp = (mau.khoa.basin == "WP").to_numpy() if a.tang else None
