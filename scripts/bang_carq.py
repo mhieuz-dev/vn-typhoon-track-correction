@@ -10,7 +10,6 @@ import pandas as pd
 
 from stormtrack.geo import great_circle_km
 from stormtrack.ibtracs import BAN_CAU_NAM
-from stormtrack.nhat_ky import read_csv_t0
 from stormtrack.van_hanh import carq_t0, doc_atcf, ghep
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +53,8 @@ def tam_han0():
 
 
 def main():
-    keys = read_csv_t0(VH / "atcf_id.csv")
+    # mã lưu vực Bắc Đại Tây Dương "NA" mà để mặc định pandas sẽ đọc thành NaN
+    keys = pd.read_csv(VH / "atcf_id.csv", parse_dates=["t0"], keep_default_na=False, na_values=[""])
     keys = keys.merge(pd.read_csv(VH / "adeck" / "log.csv")[["atcf_id", "trang_thai"]], on="atcf_id", how="left")
     g = ghep(keys, doc_carq())
     g.loc[(g.ly_do == "khong_carq_t0") & g.trang_thai.eq("khong_file"), "ly_do"] = "khong_file_adeck"
