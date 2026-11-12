@@ -123,3 +123,24 @@ def test_chay_mang_nhan_chia_tu_ngoai():
     chia = [("x", s != 2025, (s == 2025) & (np.arange(len(s)) < 70))]
     tr, chon = chay_mang(m, None, seeds=(0,), chia=chia, luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=2, moc=1)
     assert set(tr.fold) == {"x"} and set(tr.sid) <= set(m.khoa.sid[chia[0][2]])
+
+
+def test_du_bao_trong_ngoai_fold_chi_trong_train(monkeypatch):
+    # dự báo ngoài fold bên trong train để ước lượng hệ số nón: mỗi mùa train lần lượt bị giữ ra, không chạm mùa test
+    import stormtrack.huan_luyen as H
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    tr = s != 2025
+    cham = np.ones(len(s), bool)
+    cham[s == 2022] = False   # mùa không có mẫu được chấm thì bỏ qua
+    goi = []
+    goc = H.huan_luyen
+    monkeypatch.setattr(H, "huan_luyen", lambda mau, idx, *a, **k: goi.append(set(mau.khoa.season.to_numpy()[idx]))
+                        or goc(mau, idx, *a, **k))
+    out = H.du_bao_trong(m, tr, {"an": 8, "dropout": 0.1}, 2, frozenset(), seeds=(0, 1), chi_danh_gia=cham,
+                         dev=torch.device("cpu"))
+    assert set(out.mua_trong) == {2021, 2023, 2024}
+    assert all(2025 not in g for g in goi) and len(goi) == 3 * 2
+    for mua_giu, g in zip([2021, 2021, 2023, 2023, 2024, 2024], goi):
+        assert mua_giu not in g
+    assert set(out.sid) <= set(m.khoa.sid[tr & cham]) and (out.sigma_km > 0).all()

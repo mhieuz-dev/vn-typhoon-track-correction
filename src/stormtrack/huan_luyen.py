@@ -121,3 +121,21 @@ def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, se
         chon.append({"fold": name, **c["cau_hinh"], "n_epoch": c["n_epoch"],
                      "err_trong": float(c["bang"].err_km.min()), "n_train": int(tr.sum())})
     return pd.concat(out, ignore_index=True), pd.DataFrame(chon)
+
+
+def du_bao_trong(mau, train_mask, cau_hinh, n_epoch, tat, seeds=SEEDS, chi_danh_gia=None, dev=None, ten="NET"):
+    """Dự báo ngoài fold bên trong train của một lần ngoài: mỗi mùa train lần lượt bị giữ ra, train lại đúng cấu hình
+    và số epoch đã chọn của lần ngoài (5 seed như mô hình cuối) trên các mùa còn lại, dự báo mùa giữ ra. Chỉ dùng để
+    ước lượng hệ số hiệu chuẩn sigma mà không nhìn mùa test. Cột mua_trong là mùa bị giữ ra."""
+    mua = mau.khoa.season.to_numpy()
+    cham = np.ones(len(mua), bool) if chi_danh_gia is None else np.asarray(chi_danh_gia, bool)
+    out = []
+    for s in sorted(set(mua[train_mask])):
+        tr_in = train_mask & (mua != s)
+        te_in = np.where(train_mask & (mua == s) & cham)[0]
+        if len(te_in) == 0:
+            continue
+        mc = chuan_hoa(mau, tr_in)
+        models = [huan_luyen(mc, np.where(tr_in)[0], cau_hinh, n_epoch, sd, tat, dev=dev)[0] for sd in seeds]
+        out.append(du_bao(models, mc, te_in, ten, dev=dev).assign(mua_trong=s))
+    return pd.concat(out, ignore_index=True)
