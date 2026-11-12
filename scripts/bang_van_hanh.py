@@ -1,13 +1,20 @@
 """Bảng bước 5c (đầu vào vận hành, nền khác Pangu, so dự báo vận hành). Test WP 2021-2025, mẫu chấm "tc".
 
-Họ Holm chốt trước khi train (thiet_ke_paper.md mục 6, bước 5c):
-"van_hanh"     NET-anh-op-D2 trừ {Pangu, CONS, XGB-op-D2, TXTCr-op-D2} x 5 hạn = 20, trên mẫu đồng nhất của mọi mô hình
-               trong họ này và họ "gia_van_hanh".
-"gia_van_hanh" NET-anh-op-D2 trừ NET-anh-D2, TXTCr-op-D2 trừ TXTCr-D2 x 5 = 10: phần mất khi bỏ best track tại t0.
-"nen"          NET-anh-GRAP-op-D0 trừ GraphCast, NET-anh-FOUR-op-D0 trừ FourCastNet, NET-anh-tu2022-op-D0 trừ Pangu
-               x 5 = 15: NET sửa được mô hình AI nào; theo cặp (mỗi cặp trên các ca cả hai cùng có).
-"aids"         NET-anh-op-D2 trừ từng dự báo vận hành trong a-deck mở (AIDS) x 5: theo cặp. Các aid là mô hình "muộn"
-               cùng lần khởi tạo t0 như Pangu-GFS, nên so cùng t0 là công bằng; dự báo chính thức không có trong kho mở.
+Thiết kế chính là perfect-prog (-pp): train trên đầu vào best track (đủ D2), test chỉ bằng đầu vào có lúc phát tin
+(CARQ), như các mô hình hướng dẫn vận hành kiểu SHIPS. Lý do (ghi 12/11/2026, trước mọi lần train bước 5c): a-deck mở
+không có CARQ cho lưu vực JTWC trước 2021 (WP 2018-2020 ghép được 0/815, NI 0/175, SI 31 %, SP 28 %; thư mục carq/ của
+2018, 2020 trống), nên không thể train D2 bằng đầu vào vận hành. Train cũng bằng đầu vào vận hành (-op) chỉ làm được ở
+D1 (CARQ phủ 72-97 %), là phân tích phụ.
+
+Họ Holm chốt trước khi train:
+"van_hanh"      NET-anh-pp-D2 trừ {Pangu, CONS, XGB-pp-D2, TXTCr-pp-D2} x 5 hạn = 20, trên mẫu đồng nhất của mọi mô hình
+                trong họ này và họ "gia_van_hanh".
+"gia_van_hanh"  NET-anh-pp-D2 trừ NET-anh-D2, TXTCr-pp-D2 trừ TXTCr-D2 x 5 = 10: phần mất khi test bằng đầu vào vận hành.
+"huan_luyen_op" NET-anh-op-D1 trừ NET-anh-pp-D1 x 5 = 5 (phụ): train bằng đầu vào vận hành có giúp không.
+"nen"           NET-anh-GRAP-pp-D0 trừ GraphCast, NET-anh-FOUR-pp-D0 trừ FourCastNet, NET-anh-tu2022-pp-D0 trừ Pangu
+                x 5 = 15: NET sửa được mô hình AI nào; theo cặp (mỗi cặp trên các ca cả hai cùng có).
+"aids"          NET-anh-pp-D2 trừ từng dự báo vận hành trong a-deck mở (AIDS) x 5: theo cặp. Các aid là mô hình "muộn"
+                cùng lần khởi tạo t0 như Pangu-GFS, nên so cùng t0 là công bằng; dự báo chính thức không có trong kho mở.
 """
 import gzip
 from pathlib import Path
@@ -26,11 +33,12 @@ MR, VH = ROOT / "ket_qua" / "mo_rong", ROOT / "ket_qua" / "van_hanh"
 COLS = ["model", "sid", "t0", "lead_h", "lat", "lon"]
 AIDS = ("AVNX", "UKM", "CMC", "NVGM", "AEMN")
 HO = {
-    "van_hanh": [("NET-anh-op-D2", b) for b in ("PANG_v100", "CONS", "XGB-op-D2", "TXTCr-op-D2")],
-    "gia_van_hanh": [("NET-anh-op-D2", "NET-anh-D2"), ("TXTCr-op-D2", "TXTCr-D2")],
-    "nen": [("NET-anh-GRAP-op-D0", "GRAP_v100"), ("NET-anh-FOUR-op-D0", "FOUR_v200"),
-            ("NET-anh-tu2022-op-D0", "PANG_v100")],
-    "aids": [("NET-anh-op-D2", t) for t in AIDS],
+    "van_hanh": [("NET-anh-pp-D2", b) for b in ("PANG_v100", "CONS", "XGB-pp-D2", "TXTCr-pp-D2")],
+    "gia_van_hanh": [("NET-anh-pp-D2", "NET-anh-D2"), ("TXTCr-pp-D2", "TXTCr-D2")],
+    "huan_luyen_op": [("NET-anh-op-D1", "NET-anh-pp-D1")],
+    "nen": [("NET-anh-GRAP-pp-D0", "GRAP_v100"), ("NET-anh-FOUR-pp-D0", "FOUR_v200"),
+            ("NET-anh-tu2022-pp-D0", "PANG_v100")],
+    "aids": [("NET-anh-pp-D2", t) for t in AIDS],
 }
 CHINH = sorted({m for h in ("van_hanh", "gia_van_hanh") for c in HO[h] for m in c})
 
@@ -88,7 +96,7 @@ def main():
     storms = load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", SEASONS)
     for tk in ("loso", "thoi_gian"):
         tr = doc(tk)
-        if not any(m.endswith("-op-D2") or m.endswith("-op-D0") for m in set(tr.model)):
+        if not any("-pp-" in m or "-op-" in m for m in set(tr.model)):
             print(f"{tk}: chưa có kết quả vận hành")
             continue
         e = add_storm_groups(chon_mau(match_errors(tr, storms), "tc"))
@@ -101,7 +109,7 @@ def main():
                       + s.pivot(index="lead_h", columns="model", values="mean_km").round(1).to_string())
             for unit, suf in (("sid", ""), ("nhom", "_nhom")):
                 ts = [bang_cap(chinh, ("van_hanh", "gia_van_hanh"), unit) if len(chinh) else None,
-                      bang_cap(sub, ("nen", "aids"), unit)]
+                      bang_cap(sub, ("huan_luyen_op", "nen", "aids"), unit)]
                 ts = [x for x in ts if x is not None]
                 if not ts:
                     continue

@@ -5,7 +5,7 @@ dự báo đi nhanh hơn thật) và ngang quỹ đạo (cross > 0: lệch phả
   cham        tốc độ 12 h trước t0 dưới 3 m/s (biết được tại t0).
   vi_do       dải vĩ độ tại t0: dưới 15, 15 đến 25, từ 25 độ.
   scs         điểm kiểm tra nằm trong Biển Đông.
-Mô hình: Pangu, NET-D2 và (nếu có) NET-anh-op-D2. Mẫu chấm "tc", đồng nhất. Ghi ket_qua/van_hanh/co_che_<thiết kế>.csv.
+Mô hình: Pangu, NET-D2 và (nếu có) NET-anh-pp-D2. Mẫu chấm "tc", đồng nhất. Ghi ket_qua/van_hanh/co_che_<thiết kế>.csv.
 Dùng: bang_co_che.py [loso|thoi_gian]."""
 import sys
 from pathlib import Path
@@ -50,7 +50,7 @@ def main():
     storms = load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", SEASONS)
     dc = pd.read_csv(ROOT / "ket_qua" / "doi_chung" / "quy_dao_doi_chung.csv", parse_dates=["t0"])
     parts = [dc[(dc.thiet_ke == tk) & (dc.model == "PANG_v100")][COLS]]
-    for thu_muc, v in ((MR, "NET"), (VH, "NET-anh-op")):
+    for thu_muc, v in ((MR, "NET"), (VH, "NET-anh-pp")):
         p = thu_muc / f"quy_dao_{v}_{tk}_D2.csv"
         if p.exists():
             parts.append(pd.read_csv(p, parse_dates=["t0"]).assign(model=f"{v}-D2")[COLS])
