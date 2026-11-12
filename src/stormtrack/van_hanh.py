@@ -121,3 +121,14 @@ def aids(adeck, techs, ma_sid, leads):
     d = d.dropna(subset=["sid", "lat", "lon"])
     out = d.rename(columns={"tech": "model", "dtg": "t0", "tau": "lead_h"})
     return out[["model", "sid", "t0", "lead_h", "lat", "lon"]].reset_index(drop=True)
+
+
+COT_OP = ["lat0_op", "lon0_op", "vmax_op", "pmin_op", "lat_m12", "lon_m12", "lat_m24", "lon_m24", "ly_do"]
+
+
+def ap_op(inits, bang):
+    """inits (tầng nào cũng được, lat0 có thể đã lật gương) nối với bảng ghep đã lưu (du_lieu/van_hanh/op_t0.csv,
+    vĩ độ thật) theo (sid, t0) rồi qua dau_vao_op. Mẫu không có trong bảng: ly_do khong_trong_bang_op."""
+    g = inits.merge(bang[["sid", "t0", *COT_OP]], on=["sid", "t0"], how="left")
+    g["ly_do"] = g.ly_do.fillna("khong_trong_bang_op")
+    return dau_vao_op(g)

@@ -141,3 +141,27 @@ def test_noi_mau_giu_thu_tu_va_tu_choi_cot_lech():
     assert c.o.shape[0] == c.tinh.shape[0] == c.co_dich.shape[0]
     with pytest.raises(ValueError):
         noi_mau([a, replace(b, cot_tinh=b.cot_tinh[::-1])])
+
+
+def test_o_han0_doc_tu_thu_muc_rieng(tmp_path):
+    # ô gió hạn 0 vận hành (quanh CARQ) nằm ở thư mục riêng; các hạn sau vẫn lấy từ file cũ
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    o0 = tmp_path / "o0"
+    o0.mkdir()
+    np.savez(o0 / f"S1_{T0:%Y%m%d%H}.npz", lead_0=np.full((16, 21, 21), 7.0, np.float32))
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, thu_muc_o0=o0)
+    goc = _mau(tmp_path)
+    assert (m.o[0, 0] == 7.0).all() and m.o_thieu[0, 0] == 0
+    np.testing.assert_array_equal(m.o[0, 1:], goc.o[0, 1:])
+    m2 = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, thu_muc_o0=tmp_path / "khong_co")
+    assert m2.o_thieu[0].tolist() == [1, 0, 0, 0, 0, 0]
+
+
+def test_qua_khu_truyen_xuong_bang_dac_trung(tmp_path):
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    qk = pd.DataFrame({"sid": ["S1"], "t0": [T0], "gio0": [45.0], "u12": [1.0], "v12": [2.0], "u24": [3.0],
+                       "v24": [4.0]})
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, qua_khu=qk)
+    assert m.tinh[0, COT_TINH.index("gio0")] == 45.0 and m.tinh[0, COT_TINH.index("v24")] == 4.0

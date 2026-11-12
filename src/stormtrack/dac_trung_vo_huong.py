@@ -53,9 +53,10 @@ def _moi_truong(env, model, lead, suffix):
         columns={c: f"{c.split('_')[0]}{suffix}_{c.split('_')[1]}" for c in MOI_TRUONG})
 
 
-def bang_dac_trung(inits, tracks, env, storms, lead_h):
+def bang_dac_trung(inits, tracks, env, storms, lead_h, qua_khu=None):
     """Một dòng mỗi (sid, t0) mà Pangu còn bám ở lead_h: khoá, season, COT_DAC_TRUNG, mục tiêu de_km, dn_km (vị trí
-    thật trừ Pangu, km đông/bắc; NaN khi không có điểm best track "tc" ở t0 + lead_h)."""
+    thật trừ Pangu, km đông/bắc; NaN khi không có điểm best track "tc" ở t0 + lead_h). qua_khu: bảng sid, t0, gio0,
+    u12, v12, u24, v24 tính sẵn (đầu vào vận hành từ CARQ); None thì lấy từ best track như cũ."""
     pg = tracks[tracks.model == PANGU]
     pL = pg[(pg.lead_h == lead_h)].dropna(subset=["lat", "lon"])
     b = them_mua(inits[["sid", "t0", "lat0", "lon0"]], storms).merge(pL[["sid", "t0", "lat", "lon", "pmin_hpa"]],
@@ -63,7 +64,8 @@ def bang_dac_trung(inits, tracks, env, storms, lead_h):
     b = b.rename(columns={"pmin_hpa": "p_pminL"}).assign(lead_h=lead_h, lon0=lambda d: wrap_lon(d.lon0))
     doy = b.t0.dt.day_of_year.to_numpy(float)
     b["doy_sin"], b["doy_cos"] = np.sin(2 * np.pi * doy / 365.25), np.cos(2 * np.pi * doy / 365.25)
-    b = b.merge(_qua_khu(storms, b[["sid", "t0"]]), on=["sid", "t0"], how="left")
+    qk = _qua_khu(storms, b[["sid", "t0"]]) if qua_khu is None else qua_khu
+    b = b.merge(qk[["sid", "t0", "gio0", "u12", "v12", "u24", "v24"]], on=["sid", "t0"], how="left")
     x, y = _east_north_km(b.lat0, b.lon0, b.lat, b.lon)
     b["p_de"], b["p_dn"] = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     mv = motion(pg)

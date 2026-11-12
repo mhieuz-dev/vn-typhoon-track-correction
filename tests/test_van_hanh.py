@@ -135,3 +135,19 @@ def test_aids_ra_dang_quy_dao():
     out = aids(d, techs=("AVNX",), ma_sid={"WP112024": "S1"}, leads=(24, 48))
     assert out.columns.tolist() == ["model", "sid", "t0", "lead_h", "lat", "lon"]
     assert sorted(out.lead_h) == [24, 48] and (out.model == "AVNX").all() and (out.sid == "S1").all()
+
+
+def test_ap_op_tu_bang_ghep_luu_san():
+    # bảng op_t0.csv lưu theo (sid, t0) ở vĩ độ thật; mẫu không có trong bảng bị loại với lý do riêng
+    from stormtrack.van_hanh import ap_op
+    inits = pd.DataFrame({"sid": ["A", "B", "Z"], "t0": [T0] * 3, "lat0": [17.1, 15.0, 10.0],
+                          "lon0": [143.0, 60.0, 130.0], "basin": ["WP", "SI", "WP"]})
+    bang = pd.DataFrame({"sid": ["A", "B"], "t0": [T0] * 2, "lat0_op": [17.0, -15.2], "lon0_op": [143.0, 60.1],
+                         "vmax_op": [35.0, 40.0], "pmin_op": [1000.0, 995.0], "lat_m12": [16.0, -14.0],
+                         "lon_m12": [144.0, 60.0], "lat_m24": [15.0, -13.0], "lon_m24": [145.0, 60.0],
+                         "ly_do": ["ok", "ok"]})
+    op, loai = ap_op(inits, bang)
+    op = op.set_index("sid")
+    assert op.loc["A", "lat0"] == pytest.approx(17.0) and op.loc["B", "lat0"] == pytest.approx(15.2)
+    assert op.loc["B", "lat_m24"] == pytest.approx(13.0)
+    assert loai.sid.tolist() == ["Z"] and loai.ly_do.tolist() == ["khong_trong_bang_op"]

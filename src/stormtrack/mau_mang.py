@@ -47,21 +47,29 @@ def _anh(path):
     return bt, thieu.astype(np.float32)
 
 
-def _o(path):
+def _o(path, path0=None):
+    """Ô gió hạn 0 và các hạn LEADS; path0 (đầu vào vận hành) thay riêng ô hạn 0 bằng ô quanh vị trí CARQ."""
     o = np.full((6, 16, 21, 21), np.nan, np.float32)
-    if path.exists():
-        d = np.load(path)
-        for i, k in enumerate(["lead_0", *(f"{PANGU}_lead_{L}" for L in LEADS)]):
-            if k in d.files:
+    nguon = [(path, ["lead_0", *(f"{PANGU}_lead_{L}" for L in LEADS)])]
+    if path0 is not None:
+        nguon = [(path, [None, *nguon[0][1][1:]]), (path0, ["lead_0"])]
+    for p, keys in nguon:
+        if not p.exists():
+            continue
+        d = np.load(p)
+        for i, k in enumerate(keys):
+            if k is not None and k in d.files:
                 o[i] = d[k]
     thieu = ~np.isfinite(o).all(axis=(1, 2, 3))
     o[thieu] = np.nan
     return o, thieu.astype(np.float32)
 
 
-def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o):
-    """Một mẫu mỗi (sid, t0) mà Pangu còn bám ở ít nhất một hạn trong LEADS."""
-    bang = pd.concat([bang_dac_trung(inits, tracks, env, storms, L) for L in LEADS], ignore_index=True)
+def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o, thu_muc_o0=None, qua_khu=None):
+    """Một mẫu mỗi (sid, t0) mà Pangu còn bám ở ít nhất một hạn trong LEADS. thu_muc_o0, qua_khu: đầu vào vận hành
+    (ô gió hạn 0 quanh CARQ, gió và chuyển động quá khứ từ CARQ); None thì như cũ."""
+    bang = pd.concat([bang_dac_trung(inits, tracks, env, storms, L, qua_khu=qua_khu) for L in LEADS],
+                     ignore_index=True)
     bang = bang.merge(sst[["sid", "t0", *SST]], on=["sid", "t0"], how="left")
     khoa = bang[["sid", "t0", "season"]].drop_duplicates(["sid", "t0"]).sort_values(["t0", "sid"])
     khoa = khoa.reset_index(drop=True)
@@ -81,7 +89,7 @@ def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o):
     anh, anh_thieu, o, o_thieu = [], [], [], []
     for sid, t0 in zip(khoa.sid, khoa.t0):
         a, at = _anh(Path(thu_muc_anh) / _ten(sid, t0))
-        g, gt = _o(Path(thu_muc_o) / _ten(sid, t0))
+        g, gt = _o(Path(thu_muc_o) / _ten(sid, t0), None if thu_muc_o0 is None else Path(thu_muc_o0) / _ten(sid, t0))
         anh.append(a), anh_thieu.append(at), o.append(g), o_thieu.append(gt)
     return MauMang(khoa, np.stack(anh), np.stack(anh_thieu), np.stack(o), np.stack(o_thieu), tinh, han, dich,
                    np.isfinite(dich).all(axis=2), pangu)

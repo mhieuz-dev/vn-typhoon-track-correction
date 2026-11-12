@@ -1,6 +1,8 @@
 """Bước 5: mạng hiệu chỉnh đề xuất (NET), các biến thể ablation và B6 TianXing-TC, kiểm định chéo theo mùa 2021-2025.
 Ghi ket_qua/mang/quy_dao_<bien_the>_<thiet_ke>.csv và chon_<bien_the>_<thiet_ke>.csv. Bước 5b (--tang D0, D1, D2):
-train trên tầng dữ liệu mở rộng, test vẫn là WP 2021-2025; ghi vào ket_qua/mo_rong/ với hậu tố _<tang>."""
+train trên tầng dữ liệu mở rộng, test vẫn là WP 2021-2025; ghi vào ket_qua/mo_rong/ với hậu tố _<tang>. Bước 5c
+(--dau-vao op): mọi đầu vào tại t0 lấy từ CARQ (vị trí, gió, chuyển động quá khứ, môi trường, ô gió hạn 0, SST quanh
+vị trí CARQ) thay cho best track; ghi vào ket_qua/van_hanh/ với tên <bien_the>-op."""
 import argparse
 import time
 from pathlib import Path
@@ -15,10 +17,12 @@ from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.mau_mang import dung_mau, noi_mau, them_luu_vuc
 from stormtrack.mo_rong import bao_tang, mau_tang
 from stormtrack.nhat_ky import read_csv_t0
+from stormtrack.van_hanh import ap_op, qua_khu_op
 
 ROOT = Path(__file__).resolve().parents[1]
 WP = ROOT / "du_lieu" / "ibtracs" / "wp.csv"
 OUT = ROOT / "ket_qua" / "mang"
+VH = ROOT / "du_lieu" / "van_hanh"
 TAT = {"NET": (), "NET-anh": ("anh",), "NET-o": ("o",), "NET-dan": ("dan",), "NET-tan": ("tan",),
        "NET-sst": ("sst",), "NET-mt": ("o", "dan"), "NET-qk": ("anh", "o", "dan", "tan", "sst"), "NET-s2": ()}
 # NET-s2: NET chạy lại với seed khác (chọn 5, huấn luyện 5-9) làm sàn nhiễu huấn luyện cho các hiệu ablation vài km;
@@ -26,14 +30,31 @@ TAT = {"NET": (), "NET-anh": ("anh",), "NET-o": ("o",), "NET-dan": ("dan",), "NE
 SEED_KHAC = {"NET-s2": dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)}
 
 
-def tai_mau():
+def _op(inits, env, sst, ten):
+    """Đổi nguồn t0 của tầng ten (D0 là WP 2021-2025) sang vận hành: inits theo CARQ (bỏ mẫu không ghép được, in số và
+    lý do), môi trường hạn 0 tính quanh CARQ (ghi nhãn "op" trong file, đổi thành "best" là nhãn hạn 0 mà
+    bang_dac_trung đọc), SST quanh CARQ. Trả (inits, env, sst, qua_khu, thư mục ô hạn 0)."""
+    op, loai = ap_op(inits, read_csv_t0(VH / "op_t0.csv"))
+    print(f"{ten} vận hành: giữ {len(op)}/{len(inits)}, loại {loai.ly_do.value_counts().to_dict()}", flush=True)
+    e0 = read_csv_t0(VH / f"moi_truong_{ten}" / "dac_trung.csv")
+    assert set(e0.model) == {"op"} and (e0.lead_h == 0).all()
+    env = pd.concat([env[env.model != "best"], e0.assign(model="best")], ignore_index=True)
+    return (op, env, read_csv_t0(VH / f"sst_{ten}.csv"), qua_khu_op(op, op[["sid", "t0"]]),
+            VH / f"moi_truong_{ten}" / "o")
+
+
+def tai_mau(van_hanh=False):
     storms = load_storms(WP, SEASONS)
     inits = them_mua(init_times(storms), storms)
     tracks = pd.read_csv(ROOT / "ket_qua" / "quy_dao_nen.csv", parse_dates=["t0"]).merge(
         inits[["sid", "t0"]], on=["sid", "t0"])
     env = read_csv_t0(ROOT / "du_lieu" / "moi_truong" / "dac_trung.csv")
     sst = read_csv_t0(ROOT / "du_lieu" / "sst" / "sst_t0.csv")
-    return dung_mau(inits, tracks, env, storms, sst, ROOT / "du_lieu" / "himawari", ROOT / "du_lieu" / "moi_truong" / "o")
+    o0 = qk = None
+    if van_hanh:
+        inits, env, sst, qk, o0 = _op(inits, env, sst, "D0")
+    return dung_mau(inits, tracks, env, storms, sst, ROOT / "du_lieu" / "himawari", ROOT / "du_lieu" / "moi_truong" / "o",
+                    thu_muc_o0=o0, qua_khu=qk)
 
 
 def _nguon_moi(t):
@@ -49,18 +70,22 @@ def _era5(k, tracks):
     return k.merge(kt[["sid", "t0", "khoi_tao"]], on=["sid", "t0"], how="left").khoi_tao.eq("era5").to_numpy()
 
 
-def _tang_moi(t):
+def _tang_moi(t, van_hanh=False):
     """Mẫu mạng của một tầng mở rộng (D1 hoặc D2); season là năm dương lịch của t0 để chia theo ngày."""
     mr = ROOT / "du_lieu" / "mo_rong"
     inits, tracks, env, storms, sst = _nguon_moi(t)
-    m = dung_mau(inits, tracks, env, storms, sst, mr / f"himawari_{t}", mr / f"moi_truong_{t}" / "o")
+    o0 = qk = None
+    if van_hanh:
+        inits, env, sst, qk, o0 = _op(inits, env, sst, t)
+    m = dung_mau(inits, tracks, env, storms, sst, mr / f"himawari_{t}", mr / f"moi_truong_{t}" / "o",
+                 thu_muc_o0=o0, qua_khu=qk)
     k = m.khoa.merge(inits[["sid", "t0", "basin"]], on=["sid", "t0"], how="left")
     assert len(k) == len(m.khoa) and k.basin.notna().all()
     k["season"] = k.t0.dt.year
     return them_luu_vuc(replace(m, khoa=k), k.basin.to_numpy(), _era5(k, tracks))
 
 
-def bang_tang(tang):
+def bang_tang(tang, van_hanh=False):
     """Bảng đặc trưng vô hướng cho XGB ở tầng (như bước 4 cộng one-hot lưu vực, cờ ERA5; bán cầu Nam đổi dấu sin, cos
     ngày trong năm như them_luu_vuc)."""
     from stormtrack.cv import LEADS
@@ -70,11 +95,17 @@ def bang_tang(tang):
     inits = them_mua(init_times(storms), storms)
     tracks = pd.read_csv(ROOT / "ket_qua" / "quy_dao_nen.csv", parse_dates=["t0"]).merge(inits[["sid", "t0"]], on=["sid", "t0"])
     env = read_csv_t0(ROOT / "du_lieu" / "moi_truong" / "dac_trung.csv")
-    b0 = pd.concat([bang_dac_trung(inits, tracks, env, storms, L) for L in LEADS], ignore_index=True)
+    qk = None
+    if van_hanh:
+        inits, env, _, qk, _ = _op(inits, env, None, "D0")
+    b0 = pd.concat([bang_dac_trung(inits, tracks, env, storms, L, qua_khu=qk) for L in LEADS], ignore_index=True)
     parts = [b0.assign(basin="WP", khoi_tao_era5=0.0)]
     for t in {"D0": [], "D1": ["D1"], "D2": ["D1", "D2"]}[tang]:
         it, tr, ev, st, _ = _nguon_moi(t)
-        b = pd.concat([bang_dac_trung(it, tr, ev, st, L) for L in LEADS], ignore_index=True)
+        qk = None
+        if van_hanh:
+            it, ev, _, qk, _ = _op(it, ev, None, t)
+        b = pd.concat([bang_dac_trung(it, tr, ev, st, L, qua_khu=qk) for L in LEADS], ignore_index=True)
         b = b.merge(it[["sid", "t0", "basin"]], on=["sid", "t0"], how="left").assign(season=lambda d: d.t0.dt.year)
         parts.append(b.assign(khoi_tao_era5=_era5(b, tr).astype(float)))
     bang = pd.concat(parts, ignore_index=True)
@@ -87,12 +118,12 @@ def bang_tang(tang):
     return bang
 
 
-def tai_mau_tang(tang):
+def tai_mau_tang(tang, van_hanh=False):
     """D0 là đúng mẫu bước 5 (WP 2021-2025) thêm cột lưu vực; D1 thêm lưu vực khác 2021-2025; D2 thêm 2018-2020."""
-    d0 = tai_mau()
+    d0 = tai_mau(van_hanh)
     d0 = them_luu_vuc(replace(d0, khoa=d0.khoa.assign(basin="WP")), np.full(len(d0.khoa), "WP"), np.zeros(len(d0.khoa), bool))
     them = {"D0": [], "D1": ["D1"], "D2": ["D1", "D2"]}[tang]
-    mau = noi_mau([d0, *(_tang_moi(t) for t in them)])
+    mau = noi_mau([d0, *(_tang_moi(t, van_hanh) for t in them)])
     assert not mau.khoa.duplicated(["sid", "t0"]).any() and not (mau.khoa.t0.dt.year >= 2026).any()
     return mau
 
@@ -102,9 +133,13 @@ def main():
     ap.add_argument("--bien-the", required=True, choices=[*TAT, "TXTC", "TXTCr", "XGB"])
     ap.add_argument("--thiet-ke", required=True, choices=["loso", "thoi_gian"])
     ap.add_argument("--tang", choices=["D0", "D1", "D2"], help="bước 5b: tầng dữ liệu train")
+    ap.add_argument("--dau-vao", choices=["best", "op"], default="best", help="bước 5c: nguồn đầu vào tại t0")
     a = ap.parse_args()
-    out = ROOT / "ket_qua" / "mo_rong" if a.tang else OUT
+    op = a.dau_vao == "op"
+    assert a.tang or not op, "đầu vào vận hành chỉ chạy theo tầng (--tang)"
+    out = ROOT / "ket_qua" / ("van_hanh" if op else "mo_rong") if a.tang else OUT
     hau_to = f"_{a.tang}" if a.tang else ""
+    ten = f"{a.bien_the}-op" if op else a.bien_the
     import torch
     from stormtrack.thiet_bi import thiet_bi
     dev = thiet_bi()
@@ -114,29 +149,29 @@ def main():
         from stormtrack.mau_mang import LUU_VUC_COT
         from stormtrack.xgb_hieu_chinh import X_COLS, chay_xgb
         assert a.tang, "XGB bước 4 chạy bằng scripts/chay_doi_chung.py"
-        bang = bang_tang(a.tang)
+        bang = bang_tang(a.tang, op)
         tr, chon = chay_xgb(bang, a.thiet_ke, cols=[*X_COLS, *LUU_VUC_COT, "khoi_tao_era5"], tang=True)
         assert not tr.duplicated(["sid", "t0", "lead_h"]).any() and set(bang.basin) >= {"WP"}
-        tr.assign(thiet_ke=a.thiet_ke).to_csv(out / f"quy_dao_XGB_{a.thiet_ke}{hau_to}.csv", index=False)
-        chon.to_csv(out / f"chon_XGB_{a.thiet_ke}{hau_to}.csv", index=False)
+        tr.assign(thiet_ke=a.thiet_ke).to_csv(out / f"quy_dao_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
+        chon.to_csv(out / f"chon_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
         print(f"XGB {a.tang}: {len(bang)} dòng train+test, {len(tr)} dự báo, {time.time() - t:.0f} s")
         return
-    mau = tai_mau_tang(a.tang) if a.tang else tai_mau()
+    mau = tai_mau_tang(a.tang, op) if a.tang else tai_mau()
     chia = folds_tang(mau.khoa, a.thiet_ke) if a.tang else folds(mau.khoa, a.thiet_ke)
     wp = (mau.khoa.basin == "WP").to_numpy() if a.tang else None
     print(f"{len(mau.khoa)} mẫu, đích theo hạn {mau.co_dich.sum(0).tolist()}, dựng {time.time() - t:.0f} s", flush=True)
     if a.bien_the.startswith("TXTC"):
         from stormtrack.b6_tianxing import chay_b6
         tr, chon = chay_b6(mau, a.thiet_ke, dev=dev, du=a.bien_the == "TXTCr", chia=chia, chi_danh_gia=wp,
-                           tam=out / f"tam_{a.bien_the}_{a.thiet_ke}{hau_to}")
+                           tam=out / f"tam_{ten}_{a.thiet_ke}{hau_to}")
     else:
         from stormtrack.huan_luyen import chay_mang
-        tr, chon = chay_mang(mau, a.thiet_ke, tat=frozenset(TAT[a.bien_the]), ten=a.bien_the, dev=dev, chia=chia,
+        tr, chon = chay_mang(mau, a.thiet_ke, tat=frozenset(TAT[a.bien_the]), ten=ten, dev=dev, chia=chia,
                              chi_danh_gia=wp, **SEED_KHAC.get(a.bien_the, {}))
     assert not (pd.DatetimeIndex(tr.t0).year >= 2026).any() and not tr.duplicated(["sid", "t0", "lead_h"]).any()
     assert len(tr) == int(np.isfinite(mau.pangu).all(axis=2)[np.any([te for _, _, te in chia], axis=0)].sum())
-    tr.assign(thiet_ke=a.thiet_ke).to_csv(out / f"quy_dao_{a.bien_the}_{a.thiet_ke}{hau_to}.csv", index=False)
-    chon.to_csv(out / f"chon_{a.bien_the}_{a.thiet_ke}{hau_to}.csv", index=False)
+    tr.assign(thiet_ke=a.thiet_ke).to_csv(out / f"quy_dao_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
+    chon.to_csv(out / f"chon_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
     print(chon.to_string(), f"\n{time.time() - t:.0f} s, VRAM đỉnh {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB")
 
 
