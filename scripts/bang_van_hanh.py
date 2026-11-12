@@ -1,0 +1,116 @@
+"""Bảng bước 5c (đầu vào vận hành, nền khác Pangu, so dự báo vận hành). Test WP 2021-2025, mẫu chấm "tc".
+
+Họ Holm chốt trước khi train (thiet_ke_paper.md mục 6, bước 5c):
+"van_hanh"     NET-anh-op-D2 trừ {Pangu, CONS, XGB-op-D2, TXTCr-op-D2} x 5 hạn = 20, trên mẫu đồng nhất của mọi mô hình
+               trong họ này và họ "gia_van_hanh".
+"gia_van_hanh" NET-anh-op-D2 trừ NET-anh-D2, TXTCr-op-D2 trừ TXTCr-D2 x 5 = 10: phần mất khi bỏ best track tại t0.
+"nen"          NET-anh-GRAP-op-D0 trừ GraphCast, NET-anh-FOUR-op-D0 trừ FourCastNet, NET-anh-tu2022-op-D0 trừ Pangu
+               x 5 = 15: NET sửa được mô hình AI nào; theo cặp (mỗi cặp trên các ca cả hai cùng có).
+"aids"         NET-anh-op-D2 trừ từng dự báo vận hành trong a-deck mở (AIDS) x 5: theo cặp. Các aid là mô hình "muộn"
+               cùng lần khởi tạo t0 như Pangu-GFS, nên so cùng t0 là công bằng; dự báo chính thức không có trong kho mở.
+"""
+import gzip
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from stormtrack.cv import LEADS, SEASONS
+from stormtrack.errors import add_storm_groups, chon_mau, holm, homogeneous, match_errors, paired_diff, summary
+from stormtrack.ibtracs import load_storms
+from stormtrack.nhat_ky import read_csv_t0
+from stormtrack.van_hanh import aids, doc_atcf
+
+ROOT = Path(__file__).resolve().parents[1]
+MR, VH = ROOT / "ket_qua" / "mo_rong", ROOT / "ket_qua" / "van_hanh"
+COLS = ["model", "sid", "t0", "lead_h", "lat", "lon"]
+AIDS = ("AVNX", "UKM", "CMC", "NVGM", "AEMN")
+HO = {
+    "van_hanh": [("NET-anh-op-D2", b) for b in ("PANG_v100", "CONS", "XGB-op-D2", "TXTCr-op-D2")],
+    "gia_van_hanh": [("NET-anh-op-D2", "NET-anh-D2"), ("TXTCr-op-D2", "TXTCr-D2")],
+    "nen": [("NET-anh-GRAP-op-D0", "GRAP_v100"), ("NET-anh-FOUR-op-D0", "FOUR_v200"),
+            ("NET-anh-tu2022-op-D0", "PANG_v100")],
+    "aids": [("NET-anh-op-D2", t) for t in AIDS],
+}
+CHINH = sorted({m for h in ("van_hanh", "gia_van_hanh") for c in HO[h] for m in c})
+
+
+def _doc_file(thu_muc, tk):
+    parts = []
+    for p in sorted(thu_muc.glob(f"quy_dao_*_{tk}_D?.csv")):
+        v, tang = p.stem.removeprefix("quy_dao_").removesuffix(f"_{tk}_{p.stem[-2:]}"), p.stem[-2:]
+        parts.append(pd.read_csv(p, parse_dates=["t0"]).assign(model=f"{v}-{tang}")[COLS])
+    return parts
+
+
+def doc_aids():
+    m = read_csv_t0(ROOT / "du_lieu" / "van_hanh" / "atcf_id.csv").dropna(subset=["atcf_id"])
+    ma_sid = dict(zip(m.atcf_id, m.sid))
+    parts = []
+    for p in sorted((ROOT / "du_lieu" / "van_hanh" / "adeck").glob("WP*.dat.gz")):
+        with gzip.open(p, "rt") as f:
+            lines = [ln for ln in f.read().splitlines() if ln]
+        if lines:
+            parts.append(aids(doc_atcf(lines, atcf_id=p.name[:8]), AIDS, ma_sid, LEADS))
+    return pd.concat(parts, ignore_index=True)
+
+
+def doc(tk):
+    dc = pd.read_csv(ROOT / "ket_qua" / "doi_chung" / "quy_dao_doi_chung.csv", parse_dates=["t0"])
+    nen = pd.read_csv(ROOT / "ket_qua" / "quy_dao_nen.csv", parse_dates=["t0"])
+    parts = [dc[(dc.thiet_ke == tk) & dc.model.isin(("PANG_v100", "CONS"))][COLS],
+             nen[nen.model.isin(("GRAP_v100", "FOUR_v200")) & nen.lead_h.isin(LEADS)][COLS],
+             doc_aids()[COLS], *_doc_file(MR, tk), *_doc_file(VH, tk)]
+    tr = pd.concat(parts, ignore_index=True)
+    return tr[pd.DatetimeIndex(tr.t0).year < 2026]
+
+
+def bang_cap(e, ho_list, unit):
+    models = set(e.model)
+    caps = [(a, b, h) for h in ho_list for a, b in HO[h] if a in models and b in models]
+    if not caps:
+        return None
+    t = pd.concat([paired_diff(e, a, b, unit=unit).assign(a=a, b=b, ho=h) for a, b, h in caps], ignore_index=True)
+    t["p_holm"] = np.nan
+    for _, g in t.groupby("ho"):
+        t.loc[g.index, "p_holm"] = holm(g.p).to_numpy()
+    return t
+
+
+def in_bang(t, tieu_de):
+    c = t.assign(cap=t.a + " - " + t.b)
+    print(f"{tieu_de}\n" + c.pivot(index="cap", columns="lead_h", values="diff_km").round(1).to_string() + "\n"
+          + c.pivot(index="cap", columns="lead_h", values="p_holm").round(3).to_string())
+
+
+def main():
+    VH.mkdir(parents=True, exist_ok=True)
+    storms = load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", SEASONS)
+    for tk in ("loso", "thoi_gian"):
+        tr = doc(tk)
+        if not any(m.endswith("-op-D2") or m.endswith("-op-D0") for m in set(tr.model)):
+            print(f"{tk}: chưa có kết quả vận hành")
+            continue
+        e = add_storm_groups(chon_mau(match_errors(tr, storms), "tc"))
+        for vung, sub in {"wnp": e, "scs": e[e.in_scs], "vn": e[e.near_vn]}.items():
+            chinh = homogeneous(sub, [m for m in CHINH if m in set(sub.model)])
+            if len(chinh):
+                s = summary(chinh)
+                s.to_csv(VH / f"sai_so_{tk}_{vung}.csv", index=False)
+                print(f"\n== {tk} {vung}: km, mẫu đồng nhất họ van_hanh ==\n"
+                      + s.pivot(index="lead_h", columns="model", values="mean_km").round(1).to_string())
+            for unit, suf in (("sid", ""), ("nhom", "_nhom")):
+                ts = [bang_cap(chinh, ("van_hanh", "gia_van_hanh"), unit) if len(chinh) else None,
+                      bang_cap(sub, ("nen", "aids"), unit)]
+                ts = [x for x in ts if x is not None]
+                if not ts:
+                    continue
+                t = pd.concat(ts, ignore_index=True)
+                t.to_csv(VH / f"so_sanh_{tk}_{vung}{suf}.csv", index=False)
+                in_bang(t, f"{tk} {vung} theo {unit}:")
+                print("số ca theo cặp:\n" + t.assign(cap=t.a + " - " + t.b).pivot(
+                    index="cap", columns="lead_h", values="n").to_string())
+
+
+if __name__ == "__main__":
+    main()
