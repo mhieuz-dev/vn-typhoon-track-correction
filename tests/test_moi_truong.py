@@ -95,3 +95,16 @@ def test_job_chi_han0_nhan_op(tmp_path):
     assert df.trang_thai.tolist() == ["ok"]
     d = np.load(tmp_path / f"S1_{T0:%Y%m%d%H}.npz")
     assert d.files == ["lead_0"]
+
+
+def test_phien_nho_tai_mot_lan_moi_khoang_byte(monkeypatch):
+    import requests
+    mod = _load("tai_moi_truong_op")
+    goi = []
+    monkeypatch.setattr(requests.Session, "get", lambda self, url, **kw: goi.append((url, kw)) or f"resp{len(goi)}")
+    p = mod.PhienNho()
+    a = p.get("u", headers={"Range": "bytes=0-9"}, timeout=1)
+    b = p.get("u", headers={"Range": "bytes=0-9"}, timeout=1)
+    c = p.get("u", headers={"Range": "bytes=10-19"})
+    d = p.get("u.idx", timeout=1)
+    assert a == b == "resp1" and c == "resp2" and d == "resp3" and len(goi) == 3
