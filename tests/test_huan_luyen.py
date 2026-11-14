@@ -144,3 +144,40 @@ def test_du_bao_trong_ngoai_fold_chi_trong_train(monkeypatch):
     for mua_giu, g in zip([2021, 2021, 2023, 2023, 2024, 2024], goi):
         assert mua_giu not in g
     assert set(out.sid) <= set(m.khoa.sid[tr & cham]) and (out.sigma_km > 0).all()
+
+
+def _dem_ban_chuan_hoa(monkeypatch):
+    """Thay chuan_hoa bằng bản ghi lại số bản chuẩn hoá cũ còn sống mỗi lần tạo bản mới (mỗi bản cỡ 2,7 GB ở tầng pp)."""
+    import gc
+    import weakref
+    import stormtrack.huan_luyen as H
+    song, con_song = [], []
+
+    def ghi(mau, tr):
+        gc.collect()
+        con_song.append(sum(r() is not None for r in song))
+        mc = chuan_hoa(mau, tr)
+        song.append(weakref.ref(mc))
+        return mc
+    monkeypatch.setattr(H, "chuan_hoa", ghi)
+    return con_song
+
+
+def test_chay_mang_giai_phong_ban_chuan_hoa_giua_fold(monkeypatch):
+    # NET-anh-pp loso D2 bị OOM ở fold 2: bản chuẩn hoá của fold trước còn sống khi tạo bản mới
+    con_song = _dem_ban_chuan_hoa(monkeypatch)
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    chia = [(y, s != y, s == y) for y in (2024, 2025)]
+    chay_mang(m, None, seeds=(0,), chia=chia, luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=1, moc=1,
+              dev=torch.device("cpu"))
+    assert len(con_song) > 2 and max(con_song) == 0
+
+
+def test_du_bao_trong_giai_phong_ban_chuan_hoa_giua_mua(monkeypatch):
+    import stormtrack.huan_luyen as H
+    con_song = _dem_ban_chuan_hoa(monkeypatch)
+    m = _mau(n_mua=3)
+    H.du_bao_trong(m, m.khoa.season.to_numpy() != 2025, {"an": 8, "dropout": 0.1}, 1, frozenset(), seeds=(0,),
+                   dev=torch.device("cpu"))
+    assert len(con_song) == 4 and max(con_song) == 0

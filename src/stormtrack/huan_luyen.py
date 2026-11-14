@@ -120,6 +120,8 @@ def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, se
         out.append(du_bao(models, mc, np.where(te)[0], ten, dev=dev).assign(fold=name))
         chon.append({"fold": name, **c["cau_hinh"], "n_epoch": c["n_epoch"],
                      "err_trong": float(c["bang"].err_km.min()), "n_train": int(tr.sum())})
+        # bỏ bản chuẩn hoá trước khi sang fold sau: mẫu pp D2 mỗi bản khoảng 2,7 GB, ba bản cùng lúc là vượt 9 GB
+        del mc, models
     return pd.concat(out, ignore_index=True), pd.DataFrame(chon)
 
 
@@ -138,4 +140,5 @@ def du_bao_trong(mau, train_mask, cau_hinh, n_epoch, tat, seeds=SEEDS, chi_danh_
         mc = chuan_hoa(mau, tr_in)
         models = [huan_luyen(mc, np.where(tr_in)[0], cau_hinh, n_epoch, sd, tat, dev=dev)[0] for sd in seeds]
         out.append(du_bao(models, mc, te_in, ten, dev=dev).assign(mua_trong=s))
+        del mc, models
     return pd.concat(out, ignore_index=True)
