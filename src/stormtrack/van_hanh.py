@@ -20,10 +20,13 @@ def _toa_do(s, am):
 
 def doc_atcf(lines, atcf_id=None):
     """Các dòng a-deck thành bảng atcf_id, dtg, tech, tau, lat (độ, Nam âm), lon (0-360), vmax (kt), mslp (hPa).
-    Một (tech, dtg, tau) có nhiều dòng bán kính gió 34/50/64 kt: giữ dòng đầu. vmax, mslp bằng 0 là thiếu.
+    Một (tech, dtg, tau) có nhiều dòng: bán kính gió 34/50/64 kt, và với CARQ còn có luồng TCVitals phụ (kiểu bão "XX",
+    luôn đứng trước, đôi khi gió, áp -999 và vị trí lệch tới 94 km). Quy tắc: ưu tiên dòng có kiểu bão khác "XX", trong
+    cùng loại giữ dòng đầu (bản phát sớm nhất); chỉ có dòng XX thì dùng dòng XX đầu. vmax ngoài 1-250 kt, mslp ngoài
+    850-1100 hPa là thiếu.
     atcf_id lấy theo tên file khi có (bão bán cầu Nam vắt qua năm mới), không thì ghép từ lưu vực, số hiệu, năm dtg."""
-    rows = [ln.split(",")[:10] for ln in lines if ln.count(",") >= 9]
-    d = pd.DataFrame(rows, columns=["basin", "cy", "dtg", "x", "tech", "tau", "lat", "lon", "vmax", "mslp"])
+    rows = [(ln.split(",") + [""])[:11] for ln in lines if ln.count(",") >= 9]
+    d = pd.DataFrame(rows, columns=["basin", "cy", "dtg", "x", "tech", "tau", "lat", "lon", "vmax", "mslp", "ty"])
     d = d.apply(lambda c: c.str.strip())
     d["dtg"] = pd.to_datetime(d.dtg, format="%Y%m%d%H")
     d["tau"] = d.tau.astype(int)
@@ -31,10 +34,12 @@ def doc_atcf(lines, atcf_id=None):
     lon, tay = _toa_do(d.lon, "W")
     d["lat"] = np.where(nam, -lat, lat)
     d["lon"] = np.where(tay, 360 - lon, lon)
-    for c in ["vmax", "mslp"]:
-        d[c] = pd.to_numeric(d[c], errors="coerce").replace(0, np.nan)
+    for c, (lo, hi) in {"vmax": (1, 250), "mslp": (850, 1100)}.items():   # ngoài khoảng vật lý (-999, dòng hỏng) là thiếu
+        v = pd.to_numeric(d[c], errors="coerce")
+        d[c] = v.where(v.between(lo, hi))
+    assert d.lat.dropna().between(-90, 90).all() and d.lon.dropna().between(0, 360).all()
     d["atcf_id"] = atcf_id if atcf_id else d.basin + d.cy.str.zfill(2) + d.dtg.dt.year.astype(str)
-    d = d.drop_duplicates(KHOA)
+    d = d.assign(_xx=d.ty == "XX").sort_values("_xx", kind="stable").drop_duplicates(KHOA).sort_index()
     return d[[*KHOA, "lat", "lon", "vmax", "mslp"]].reset_index(drop=True)
 
 

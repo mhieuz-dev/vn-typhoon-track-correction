@@ -9,8 +9,8 @@ T0 = pd.Timestamp("2024-08-22 00:00")
 H = pd.Timedelta(hours=1)
 
 
-def _dong(dtg, tech, tau, lat, lon, vmax=30, mslp=1005, rad=34, basin="WP", cy=11):
-    return (f"{basin}, {cy:02d}, {dtg:%Y%m%d%H}, 01, {tech}, {tau:3d}, {lat}, {lon}, {vmax:3d}, {mslp:4d}, XX,"
+def _dong(dtg, tech, tau, lat, lon, vmax=30, mslp=1005, rad=34, basin="WP", cy=11, ty="XX"):
+    return (f"{basin}, {cy:02d}, {dtg:%Y%m%d%H}, 01, {tech}, {tau:3d}, {lat}, {lon}, {vmax:3d}, {mslp:4d}, {ty},"
             f"  {rad}, NEQ,    0,    0,    0,    0, 1011,  135,  40,   0,   0,   W,   0,   X, 305,  10,  ELEVEN, S")
 
 
@@ -31,6 +31,22 @@ def test_doc_atcf_vi_do_kinh_do_va_bo_trung_rad():
     assert r.loc[("AVNX", 24), "lon"] == pytest.approx(279.5)
     assert np.isnan(r.loc[("AVNX", 24), "vmax"]) and np.isnan(r.loc[("AVNX", 24), "mslp"])
     assert (d.atcf_id == "WP112024").all() and (d.dtg == T0).all()
+
+
+def test_doc_atcf_uu_tien_ban_ghi_chuan_va_bo_999():
+    # WP022021 2021-04-16 00Z: dòng TCVitals phụ kiểu "XX" đứng trước, gió và áp -999; bản ghi chuẩn (TY) sau đó 75 kt
+    lines = [
+        _dong(T0, "CARQ", 0, "088N", "1346E", vmax=-999, mslp=-999, ty="XX"),
+        _dong(T0, "CARQ", 0, "88N", "1346E", vmax=75, mslp=978, ty="TY"),
+        _dong(T0, "CARQ", 0, "89N", "1350E", vmax=80, mslp=975, ty="TY"),       # bản chuẩn sửa lại sau: giữ bản đầu
+        _dong(T0, "CARQ", -12, "085N", "1352E", vmax=-999, mslp=-999, ty="XX"),  # chỉ có XX thì vẫn dùng, -999 là thiếu
+    ]
+    r = doc_atcf(lines).set_index("tau")
+    assert (r.loc[0, "lat"], r.loc[0, "lon"], r.loc[0, "vmax"], r.loc[0, "mslp"]) == pytest.approx((8.8, 134.6, 75, 978))
+    assert r.loc[-12, "lat"] == pytest.approx(8.5)
+    assert np.isnan(r.loc[-12, "vmax"]) and np.isnan(r.loc[-12, "mslp"])
+    hong = doc_atcf([_dong(T0, "UKM", 48, "286S", "658E", vmax=47, mslp=99)])   # dòng hỏng thật trong SH132023
+    assert hong.vmax.iloc[0] == 47 and np.isnan(hong.mslp.iloc[0])
 
 
 def test_doc_atcf_ma_tu_ten_file_thang_nam():
