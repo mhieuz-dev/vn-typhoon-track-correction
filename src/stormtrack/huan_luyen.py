@@ -18,6 +18,9 @@ LR, WD, BATCH = 1e-3, 1e-4, 64
 DON_VI = 100.0   # km; đích và đầu ra của mạng tính theo 100 km
 
 
+BT = "-bt"   # đuôi tên mô hình khi cùng mô hình dự báo trên mask phụ (đầu vào best track của các ca test, bước 5c)
+
+
 def _tensor(mau, idx, dev):
     f = lambda x: torch.as_tensor(x[idx], device=dev)
     return dict(anh=f(mau.anh), o=f(mau.o), tinh=f(mau.tinh), han=f(mau.han)), f(mau.dich) / DON_VI, f(mau.co_dich)
@@ -111,13 +114,16 @@ def du_bao(models, mau, idx, ten, dev=None):
 
 def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, seed_chon=0, chia=None, chi_danh_gia=None,
               **kw):
-    """Quỹ đạo của mạng (cột fold) và bảng lựa chọn theo fold cho thiết kế "loso" hoặc "thoi_gian"."""
+    """Quỹ đạo của mạng (cột fold) và bảng lựa chọn theo fold cho thiết kế "loso" hoặc "thoi_gian". Phần tử chia có
+    mask thứ tư (mask phụ) thì cùng các mô hình của fold dự báo thêm trên đó, tên mô hình thêm đuôi BT."""
     out, chon = [], []
-    for name, tr, te in chia if chia is not None else folds(mau.khoa, design):
+    for name, tr, te, *phu in chia if chia is not None else folds(mau.khoa, design):
         c = chon_long(mau, tr, tat, dev=dev, seed=seed_chon, chi_danh_gia=chi_danh_gia, **kw)
         mc = chuan_hoa(mau, tr)
         models = [huan_luyen(mc, np.where(tr)[0], c["cau_hinh"], c["n_epoch"], s, tat, dev=dev)[0] for s in seeds]
         out.append(du_bao(models, mc, np.where(te)[0], ten, dev=dev).assign(fold=name))
+        if phu:
+            out.append(du_bao(models, mc, np.where(phu[0])[0], ten + BT, dev=dev).assign(fold=name))
         chon.append({"fold": name, **c["cau_hinh"], "n_epoch": c["n_epoch"],
                      "err_trong": float(c["bang"].err_km.min()), "n_train": int(tr.sum())})
         # bỏ bản chuẩn hoá trước khi sang fold sau: mẫu pp D2 mỗi bản khoảng 2,7 GB, ba bản cùng lúc là vượt 9 GB

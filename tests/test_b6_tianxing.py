@@ -95,3 +95,13 @@ def test_chay_b6_luu_tam_va_chay_tiep(tmp_path, monkeypatch):
     tr2, chon2 = chay_b6(m, "loso", dev=torch.device("cpu"), du=True, tam=tmp_path, **NHO)
     assert np.allclose(tr1.lat, tr2.lat) and np.allclose(tr1.lon, tr2.lon) and (tr1.fold.astype(str) == tr2.fold.astype(str)).all()
     assert np.allclose(chon1.err_trong, chon2.err_trong)
+
+
+def test_chay_b6_mask_phu_cung_mo_hinh():
+    from stormtrack.huan_luyen import BT
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    te = s == 2025
+    tr, _ = chay_b6(m, None, dev=torch.device("cpu"), du=True, chia=[("x", s != 2025, te, te.copy())], **NHO)
+    a, b = tr[tr.model == "TXTCr"].reset_index(drop=True), tr[tr.model == "TXTCr" + BT].reset_index(drop=True)
+    assert len(a) > 0 and len(a) == len(b) and np.allclose(a[["lat", "lon"]], b[["lat", "lon"]])

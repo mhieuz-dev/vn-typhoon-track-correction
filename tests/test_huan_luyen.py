@@ -181,3 +181,17 @@ def test_du_bao_trong_giai_phong_ban_chuan_hoa_giua_mua(monkeypatch):
     H.du_bao_trong(m, m.khoa.season.to_numpy() != 2025, {"an": 8, "dropout": 0.1}, 1, frozenset(), seeds=(0,),
                    dev=torch.device("cpu"))
     assert len(con_song) == 4 and max(con_song) == 0
+
+
+def test_chay_mang_mask_phu_cung_mo_hinh():
+    # bước 5c sau rà soát: chấm cùng mô hình trên đầu vào best track (mask phụ) để đo giá bỏ best track không lẫn
+    # nhiễu huấn luyện; mask phụ trùng mask test thì hai bộ dự báo phải giống hệt
+    from stormtrack.huan_luyen import BT
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    te = s == 2025
+    tr, _ = chay_mang(m, None, seeds=(0,), chia=[("x", s != 2025, te, te.copy())], luoi=[{"an": 8, "dropout": 0.1}],
+                      epoch_toi_da=1, moc=1, ten="NET", dev=torch.device("cpu"))
+    a, b = tr[tr.model == "NET"].reset_index(drop=True), tr[tr.model == "NET" + BT].reset_index(drop=True)
+    assert len(a) > 0 and len(a) == len(b)
+    assert np.allclose(a[["lat", "lon", "sigma_km"]], b[["lat", "lon", "sigma_km"]])

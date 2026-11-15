@@ -14,6 +14,7 @@ import torch.nn.functional as F
 
 from stormtrack.cv import LEADS, folds
 from stormtrack.geo import dich_km, great_circle_km, wrap_lon
+from stormtrack.huan_luyen import BT
 from stormtrack.mau_mang import chuan_hoa
 from stormtrack.thiet_bi import dat_seed
 from stormtrack.tianxing.cyclone_model import CyclonePredictionModel
@@ -153,7 +154,7 @@ def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=Fal
     mua = mau.khoa.season.to_numpy()
     out, chon = [], []
     cham = np.ones(len(mua), bool) if chi_danh_gia is None else np.asarray(chi_danh_gia, bool)
-    for name, tr, te in chia if chia is not None else folds(mau.khoa, design):
+    for name, tr, te, *phu in chia if chia is not None else folds(mau.khoa, design):
         if tam is not None and (Path(tam) / f"fold_{name}.csv").exists():
             out.append(pd.read_csv(Path(tam) / f"fold_{name}.csv", parse_dates=["t0"], dtype={"fold": str}))
             chon.append(pd.read_csv(Path(tam) / f"chon_{name}.csv").iloc[0].to_dict())
@@ -174,13 +175,18 @@ def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=Fal
         lr, n_ep = min(tong, key=tong.get)
         mc = chuan_hoa(mau, tr)
         nets = [_train(mau, mc, np.where(tr)[0], n_ep, s, dev, lr=lr, du=du)[0] for s in seeds]
-        idx = np.where(te)[0]
-        la, lo = _trung_binh(_du_doan(nets, mau, mc, idx, dev))
-        ok = np.isfinite(mau.pangu[idx]).all(axis=2)
-        i, j = np.nonzero(ok)
-        k = mau.khoa.iloc[idx[i]]
-        out.append(pd.DataFrame({"model": "TXTCr" if du else "TXTC", "sid": k.sid.values, "t0": k.t0.values,
-                                 "lead_h": np.asarray(LEADS)[j], "lat": la[i, j], "lon": lo[i, j], "fold": name}))
+        ten = "TXTCr" if du else "TXTC"
+        fold = []
+        # mask phụ (bước 5c): cùng các mạng dự báo trên đầu vào best track của các ca test, tên thêm đuôi BT
+        for m, ten_m in [(te, ten)] + ([(phu[0], ten + BT)] if phu else []):
+            idx = np.where(m)[0]
+            la, lo = _trung_binh(_du_doan(nets, mau, mc, idx, dev))
+            ok = np.isfinite(mau.pangu[idx]).all(axis=2)
+            i, j = np.nonzero(ok)
+            k = mau.khoa.iloc[idx[i]]
+            fold.append(pd.DataFrame({"model": ten_m, "sid": k.sid.values, "t0": k.t0.values,
+                                      "lead_h": np.asarray(LEADS)[j], "lat": la[i, j], "lon": lo[i, j], "fold": name}))
+        out.append(pd.concat(fold, ignore_index=True))
         chon.append({"fold": name, "lr": lr, "n_epoch": n_ep, "err_trong": tong[lr, n_ep] / dem, "n_train": int(tr.sum()),
                      "n_tham_so": sum(p.numel() for p in nets[0].parameters())})
         del mc, nets

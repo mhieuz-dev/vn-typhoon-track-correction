@@ -13,6 +13,7 @@ import pandas as pd
 from dataclasses import replace
 
 from stormtrack.cv import SEASONS, folds, folds_tang, them_mua
+from stormtrack.huan_luyen import BT
 from stormtrack.ibtracs import init_times, load_storms
 from stormtrack.mau_mang import PANGU, dung_mau, loc_mau, noi_mau, them_luu_vuc
 from stormtrack.mo_rong import bao_tang, mau_tang
@@ -141,15 +142,16 @@ def tai_mau_tang(tang, van_hanh=False, nen=PANGU):
 def mau_pp(tang, nen, tu_nam, design):
     """Perfect-prog (bước 5c): train trên mẫu tầng với đầu vào best track, test trên mẫu WP 2021-2025 với đầu vào vận
     hành (CARQ). Nối hai mẫu để chuẩn hoá chỉ lấy thống kê từ hàng train rồi áp cho hàng test; lần giữ ra lấy mask
-    train từ phần best, mask test từ phần vận hành. Trả (mẫu nối, cách chia)."""
+    train từ phần best, mask test từ phần vận hành, và mask phụ là các ca test WP của fold với đầu vào best track
+    (cùng mô hình chấm trên cả hai loại đầu vào, đo riêng phần mất khi bỏ best track). Trả (mẫu nối, cách chia)."""
     m_tr, m_te = tai_mau_tang(tang, False, nen), tai_mau_tang("D0", True, nen)
     if tu_nam:
         m_tr = loc_mau(m_tr, m_tr.khoa.season.to_numpy() >= tu_nam)
         m_te = loc_mau(m_te, m_te.khoa.season.to_numpy() >= tu_nam)
     n_tr, n_te = len(m_tr.khoa), len(m_te.khoa)
     te_op = {name: te for name, _, te in folds_tang(m_te.khoa, design)}
-    chia = [(name, np.r_[tr, np.zeros(n_te, bool)], np.r_[np.zeros(n_tr, bool), te_op[name]])
-            for name, tr, _ in folds_tang(m_tr.khoa, design)]
+    chia = [(name, np.r_[tr, np.zeros(n_te, bool)], np.r_[np.zeros(n_tr, bool), te_op[name]],
+             np.r_[te_bt, np.zeros(n_te, bool)]) for name, tr, te_bt in folds_tang(m_tr.khoa, design)]
     return noi_mau([m_tr, m_te]), chia
 
 
@@ -209,9 +211,15 @@ def main():
         from stormtrack.huan_luyen import chay_mang
         tr, chon = chay_mang(mau, a.thiet_ke, tat=frozenset(TAT[a.bien_the]), ten=ten, dev=dev, chia=chia,
                              chi_danh_gia=wp, **SEED_KHAC.get(a.bien_the, {}))
-    assert not (pd.DatetimeIndex(tr.t0).year >= 2026).any() and not tr.duplicated(["sid", "t0", "lead_h"]).any()
-    assert len(tr) == int(np.isfinite(mau.pangu).all(axis=2)[np.any([te for _, _, te in chia], axis=0)].sum())
-    tr.assign(thiet_ke=a.thiet_ke).to_csv(out / f"quy_dao_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
+    assert not (pd.DatetimeIndex(tr.t0).year >= 2026).any()
+    assert not tr.duplicated(["model", "sid", "t0", "lead_h"]).any()
+    dem = lambda k: int(np.isfinite(mau.pangu).all(axis=2)[np.any([c[k] for c in chia], axis=0)].sum())
+    bt = tr.model.str.endswith(BT).to_numpy()
+    assert (~bt).sum() == dem(2) and bt.sum() == (dem(3) if pp else 0)
+    # mask phụ (pp): dự báo trên đầu vào best track của các ca test ghi file riêng tên <bien_the>-pp-bt
+    for ten_f, phan in [(ten, tr[~bt]), (ten + BT, tr[bt])]:
+        if len(phan):
+            phan.assign(thiet_ke=a.thiet_ke).to_csv(out / f"quy_dao_{ten_f}_{a.thiet_ke}{hau_to}.csv", index=False)
     chon.to_csv(out / f"chon_{ten}_{a.thiet_ke}{hau_to}.csv", index=False)
     print(chon.to_string(), f"\n{time.time() - t:.0f} s, VRAM đỉnh {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB")
 
