@@ -43,3 +43,15 @@ def test_mau_pp_mask_phu_la_best_track_cua_ca_test(monkeypatch):
     # fold 2022: EP 2022 bị bỏ khỏi train (cùng ngày, chung khí quyển) và không vào mask phụ (chỉ chấm WP)
     _, tr, _, phu = chia[1]
     assert not tr[8] and not phu[8] and phu[4]
+
+
+def test_co_chua_kiem_bat_ca_co_tracker_chua_bam_lai():
+    cm = _load()
+    t = pd.Timestamp("2021-07-21 12:00")
+    co = pd.DataFrame({"sid": ["A", "B", "C"], "t0": [t] * 3, "tang": ["D0", "D0", "D1"]})
+    dq = pd.DataFrame({"model": ["PANG_v100", "FOUR_v200"], "sid": ["A", "B"], "t0": [t, t],
+                       "ket_qua": ["giu_nguyen", "doi"]})
+    # B chỉ được kiểm cho FourCastNet, không cho Pangu; C thuộc tầng khác nên không tính ở D0
+    assert cm._co_chua_kiem(co, dq, "PANG_v100", "D0").sid.tolist() == ["B"]
+    assert cm._co_chua_kiem(co, dq, "PANG_v100", "D1").sid.tolist() == ["C"]
+    assert cm._co_chua_kiem(co, dq.assign(model="PANG_v100"), "PANG_v100", "D0").empty

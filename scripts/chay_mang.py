@@ -31,6 +31,13 @@ TAT = {"NET": (), "NET-anh": ("anh",), "NET-o": ("o",), "NET-dan": ("dan",), "NE
 SEED_KHAC = {"NET-s2": dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)}
 
 
+def _co_chua_kiem(co, dq, nen, ten):
+    """Các ca của tầng ten bị cờ tracker (co_tracker_<nen>.csv) mà doi_quy_dao.csv chưa có kết quả bám lại cho nen."""
+    da = dq[dq.model == nen][["sid", "t0"]].drop_duplicates().assign(_da=True)
+    c = co[co.tang == ten].merge(da, on=["sid", "t0"], how="left")
+    return c[c._da.isna()].drop(columns="_da").reset_index(drop=True)
+
+
 def _op(inits, env, sst, ten, nen=PANGU):
     """Đổi nguồn t0 của tầng ten (D0 là WP 2021-2025) sang vận hành: inits theo CARQ (bỏ mẫu không ghép được, in số và
     lý do), môi trường hạn 0 tính quanh CARQ (ghi nhãn "op" trong file, đổi thành "best" là nhãn hạn 0 mà
@@ -40,6 +47,8 @@ def _op(inits, env, sst, ten, nen=PANGU):
     # ca vượt cận bất biến của tracker mà bám lại với đoán đầu CARQ ra quỹ đạo khác (hoặc không kiểm được) thì loại,
     # vì môi trường các hạn sau đã tính quanh quỹ đạo cũ (scripts/bam_lai_co.py)
     dq = read_csv_t0(VH / "doi_quy_dao.csv")
+    chua = _co_chua_kiem(read_csv_t0(VH / f"co_tracker_{nen}.csv"), dq, nen, ten)
+    assert chua.empty, f"{ten} {nen}: {len(chua)} ca cờ tracker chưa bám lại, chạy scripts/bam_lai_co.py trước"
     bo = dq[(dq.model == nen) & (dq.ket_qua != "giu_nguyen")][["sid", "t0"]].assign(bo=True)
     op = op.merge(bo, on=["sid", "t0"], how="left")
     loai = pd.concat([loai, op[op.bo.notna()][["sid", "t0"]].assign(ly_do="doi_quy_dao_tracker")], ignore_index=True)
