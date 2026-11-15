@@ -17,7 +17,10 @@ BOX_LUU_VUC = {"WP": (0, 50, 95, 180), "EP": (0, 45, 175, 285), "NA": (0, 60, 25
                "SI": (-45, 5, 10, 140), "SP": (-55, 5, 130, 230)}
 BAN_CAU_NAM = ("SI", "SP")
 WB2 = "https://storage.googleapis.com/weatherbench2/datasets"
-WB2_ZARR = {"pangu": "pangu/2018-2022_0012_0p25.zarr", "era5": "era5/1959-2022-6h-1440x721.zarr"}
+# kho ERA5 "1959-2022-6h-1440x721" thật ra dừng ở 31/12/2021 nên Pangu 2022 thiếu bước 0; kho wb13 dưới đây phủ tới
+# 10/01/2023, cùng lưới và mức, msl trùng từng bit với kho cũ (kiểm 2021-09-10 00Z, lệch tối đa 0,0 Pa)
+WB2_ZARR = {"pangu": "pangu/2018-2022_0012_0p25.zarr",
+            "era5": "era5/1959-2023_01_10-wb13-6h-1440x721_with_derived_variables.zarr"}
 
 
 def forecast_url(model, t0):
