@@ -15,6 +15,12 @@ Họ Holm chốt trước khi train:
                 x 5 = 15: NET sửa được mô hình AI nào; theo cặp (mỗi cặp trên các ca cả hai cùng có).
 "aids"          NET-anh-pp-D2 trừ từng dự báo vận hành trong a-deck mở (AIDS) x 5: theo cặp. Các aid là mô hình "muộn"
                 cùng lần khởi tạo t0 như Pangu-GFS, nên so cùng t0 là công bằng; dự báo chính thức không có trong kho mở.
+
+Thêm sau rà soát độc lập (15/11/2026), là phân tích khám phá, không thuộc kiểm định đăng ký trước:
+"sau_ra_soat"   NET-anh-pp-D2 trừ NET-anh-pp-bt-D2, TXTCr-pp-D2 trừ TXTCr-pp-bt-D2 x 5 = 10: cùng mô hình chấm trên đầu
+                vào vận hành và best track của cùng ca test, tách phần mất do đầu vào khỏi nhiễu huấn luyện.
+Độ nhạy (họ van_hanh trên tập con của mẫu đồng nhất): chỉ ca CARQ từ 34 kt (CARQ ghi cả giai đoạn áp thấp mà best
+track "tc" vẫn chấm), và chỉ ca có đủ vị trí CARQ t0-24 h (chuyển động 24 h; thiếu ở khoảng 14 % ca test).
 """
 import gzip
 from pathlib import Path
@@ -39,6 +45,7 @@ HO = {
     "nen": [("NET-anh-GRAP-pp-D0", "GRAP_v100"), ("NET-anh-FOUR-pp-D0", "FOUR_v200"),
             ("NET-anh-tu2022-pp-D0", "PANG_v100")],
     "aids": [("NET-anh-pp-D2", t) for t in AIDS],
+    "sau_ra_soat": [("NET-anh-pp-D2", "NET-anh-pp-bt-D2"), ("TXTCr-pp-D2", "TXTCr-pp-bt-D2")],
 }
 CHINH = sorted({m for h in ("van_hanh", "gia_van_hanh") for c in HO[h] for m in c})
 
@@ -71,6 +78,13 @@ def doc(tk):
              doc_aids()[COLS], *_doc_file(MR, tk), *_doc_file(VH, tk)]
     tr = pd.concat(parts, ignore_index=True)
     return tr[pd.DatetimeIndex(tr.t0).year < 2026]
+
+
+def tap_do_nhay(e, op):
+    """Tập con độ nhạy của bảng sai số e theo đầu vào CARQ tại t0 (op_t0.csv, chỉ tầng D0 là ca test)."""
+    o = op[op.tang == "D0"]
+    giu = {"carq_tu_34kt": o[o.vmax_op >= 34], "du_u24": o[o.lat_m24.notna()]}
+    return {k: e.merge(v[["sid", "t0"]], on=["sid", "t0"]) for k, v in giu.items()}
 
 
 def bang_cap(e, ho_list, unit):
@@ -109,7 +123,7 @@ def main():
                       + s.pivot(index="lead_h", columns="model", values="mean_km").round(1).to_string())
             for unit, suf in (("sid", ""), ("nhom", "_nhom")):
                 ts = [bang_cap(chinh, ("van_hanh", "gia_van_hanh"), unit) if len(chinh) else None,
-                      bang_cap(sub, ("huan_luyen_op", "nen", "aids"), unit)]
+                      bang_cap(sub, ("huan_luyen_op", "nen", "aids", "sau_ra_soat"), unit)]
                 ts = [x for x in ts if x is not None]
                 if not ts:
                     continue
@@ -118,6 +132,14 @@ def main():
                 in_bang(t, f"{tk} {vung} theo {unit}:")
                 print("số ca theo cặp:\n" + t.assign(cap=t.a + " - " + t.b).pivot(
                     index="cap", columns="lead_h", values="n").to_string())
+            if vung != "wnp" or not len(chinh):
+                continue
+            for ten_tap, tap in tap_do_nhay(chinh, read_csv_t0(ROOT / "du_lieu" / "van_hanh" / "op_t0.csv")).items():
+                for unit, suf in (("sid", ""), ("nhom", "_nhom")):
+                    t = bang_cap(tap, ("van_hanh",), unit)
+                    t.to_csv(VH / f"do_nhay_{ten_tap}_{tk}{suf}.csv", index=False)
+                    in_bang(t, f"{tk} độ nhạy {ten_tap} ({tap.drop_duplicates(['sid', 't0']).shape[0]} lần khởi tạo, "
+                               f"giữ {len(tap) / len(chinh):.0%} dòng) theo {unit}:")
 
 
 if __name__ == "__main__":
