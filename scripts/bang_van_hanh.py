@@ -20,7 +20,12 @@ Thêm sau rà soát độc lập (15/11/2026), là phân tích khám phá, khôn
 "sau_ra_soat"   NET-anh-pp-D2 trừ NET-anh-pp-bt-D2, TXTCr-pp-D2 trừ TXTCr-pp-bt-D2 x 5 = 10: cùng mô hình chấm trên đầu
                 vào vận hành và best track của cùng ca test, tách phần mất do đầu vào khỏi nhiễu huấn luyện.
 Độ nhạy (họ van_hanh trên tập con của mẫu đồng nhất): chỉ ca CARQ từ 34 kt (CARQ ghi cả giai đoạn áp thấp mà best
-track "tc" vẫn chấm), và chỉ ca có đủ vị trí CARQ t0-24 h (chuyển động 24 h; thiếu ở khoảng 14 % ca test).
+track "tc" vẫn chấm), và chỉ ca có đủ vị trí CARQ t0-24 h (chuyển động 24 h; thiếu ở 17 % dòng test).
+
+Giả thuyết mùa 2026 (thiet_ke_paper.md, đoạn đăng ký 12/11/2026, đổi tên -op thành -pp cùng ngày; chấm một lần ở
+bước 6): SHA-256 của nguyên câu "Giả thuyết cho mùa 2026 ... chứa 0,7." (UTF-8, 250 ký tự) là
+5fa07407f2756019811fce7c269a98c442e5566f30a369fbd1779104549d9195. Ghi vào đây để có mốc thời gian trong git,
+trước mọi lần chấm 2026.
 """
 import gzip
 from pathlib import Path
