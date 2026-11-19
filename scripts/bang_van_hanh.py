@@ -28,6 +28,11 @@ ba bộ (đuôi D2x3, chỉ ca có đủ ba bộ) rồi mới kiểm định, đ
 "ablation_pp"   {NET-pp (thêm ảnh Himawari), NET-anh-mt-pp (bỏ cả ô gió và dòng dẫn), NET-qk-pp (chỉ quỹ đạo quá khứ)}
                 trừ NET-anh-pp, cùng đuôi D2x3, x 5 hạn = 15: cái gì mang phần sửa khi chạy bằng đầu vào vận hành.
 "van_hanh_x3"   (phụ, độ bền theo seed) NET-anh-pp-D2x3 trừ {Pangu, CONS, XGB-pp-D2, TXTCr-pp-D2} x 5 = 20.
+"dong_thuan_sua" (thêm 19/11/2026, trước khi tính, theo rà soát thứ hai: NET chỉ hơn CONS 2-4 km) CONS-NET trừ
+                {CONS, NET-anh-pp-D2} x 5 = 10, theo cặp. CONS-NET là trung bình cầu của các bản đã sửa
+                {NET-anh-pp-D2, NET-anh-GRAP-pp-D0, NET-anh-FOUR-pp-D0} theo đúng quy tắc CONS (từ 2 thành viên còn
+                bám), kiểu corrected consensus của NHC; chỉ thiết kế bỏ một mùa (bản sửa GraphCast, FourCastNet chỉ
+                có loso). Không train thêm.
 
 Giả thuyết mùa 2026 (thiet_ke_paper.md, đoạn đăng ký 12/11/2026, đổi tên -op thành -pp cùng ngày; chấm một lần ở
 bước 6): SHA-256 của nguyên câu "Giả thuyết cho mùa 2026 ... chứa 0,7." (UTF-8, 250 ký tự) là
@@ -41,6 +46,7 @@ import numpy as np
 import pandas as pd
 
 from stormtrack.cv import LEADS, SEASONS
+from stormtrack.doi_chung import consensus
 from stormtrack.errors import add_storm_groups, chon_mau, holm, homogeneous, match_errors, paired_diff, summary
 from stormtrack.ibtracs import load_storms
 from stormtrack.nhat_ky import read_csv_t0
@@ -60,7 +66,9 @@ HO = {
     "sau_ra_soat": [("NET-anh-pp-D2", "NET-anh-pp-bt-D2"), ("TXTCr-pp-D2", "TXTCr-pp-bt-D2")],
     "ablation_pp": [(f"{v}-pp-D2x3", "NET-anh-pp-D2x3") for v in ("NET", "NET-anh-mt", "NET-qk")],
     "van_hanh_x3": [("NET-anh-pp-D2x3", b) for b in ("PANG_v100", "CONS", "XGB-pp-D2", "TXTCr-pp-D2")],
+    "dong_thuan_sua": [("CONS-NET", "CONS"), ("CONS-NET", "NET-anh-pp-D2")],
 }
+THANH_VIEN_SUA = ("NET-anh-pp-D2", "NET-anh-GRAP-pp-D0", "NET-anh-FOUR-pp-D0")
 GOP_SEED = ("NET", "NET-anh", "NET-anh-mt", "NET-qk")
 CHINH = sorted({m for h in ("van_hanh", "gia_van_hanh") for c in HO[h] for m in c})
 
@@ -92,7 +100,14 @@ def doc(tk):
              nen[nen.model.isin(("GRAP_v100", "FOUR_v200")) & nen.lead_h.isin(LEADS)][COLS],
              doc_aids()[COLS], *_doc_file(MR, tk), *_doc_file(VH, tk)]
     tr = pd.concat(parts, ignore_index=True)
+    if set(THANH_VIEN_SUA) <= set(tr.model):
+        tr = pd.concat([tr, dong_thuan_sua(tr)[COLS]], ignore_index=True)
     return tr[pd.DatetimeIndex(tr.t0).year < 2026]
+
+
+def dong_thuan_sua(tr):
+    """CONS-NET: trung bình cầu các bản NET đã sửa (THANH_VIEN_SUA), cùng quy tắc với CONS."""
+    return consensus(tr, members=THANH_VIEN_SUA).assign(model="CONS-NET")
 
 
 def gop_seed(e):
@@ -156,7 +171,7 @@ def main():
             for unit, suf in (("sid", ""), ("nhom", "_nhom")):
                 ts = [bang_cap(chinh, ("van_hanh", "gia_van_hanh"), unit) if len(chinh) else None,
                       bang_cap(sub, ("huan_luyen_op", "nen", "aids", "sau_ra_soat", "ablation_pp",
-                                              "van_hanh_x3"), unit)]
+                                              "van_hanh_x3", "dong_thuan_sua"), unit)]
                 ts = [x for x in ts if x is not None]
                 if not ts:
                     continue

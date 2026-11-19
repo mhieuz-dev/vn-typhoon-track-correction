@@ -42,3 +42,20 @@ def test_gop_seed_lay_trung_binh_sai_so_khi_du_ba_bo():
 def test_ho_ablation_pp_dang_ky_truoc():
     assert HO["ablation_pp"] == [("NET-pp-D2x3", "NET-anh-pp-D2x3"), ("NET-anh-mt-pp-D2x3", "NET-anh-pp-D2x3"),
                                  ("NET-qk-pp-D2x3", "NET-anh-pp-D2x3")]
+
+
+def test_dong_thuan_sua_la_trung_binh_cac_ban_net_da_sua():
+    from bang_van_hanh import dong_thuan_sua
+    t = pd.Timestamp("2022-08-01")
+    tr = pd.DataFrame({"model": ["NET-anh-pp-D2", "NET-anh-GRAP-pp-D0", "NET-anh-FOUR-pp-D0", "PANG_v100",
+                                 "NET-anh-pp-D2"],
+                       "sid": ["A"] * 4 + ["B"], "t0": [t] * 5, "lead_h": [24] * 5,
+                       "lat": [10.0, 12.0, 14.0, 30.0, 10.0], "lon": [130.0] * 5})
+    c = dong_thuan_sua(tr)
+    # A có đủ ba bản sửa; B chỉ có một thành viên nên không có (cần ít nhất 2 như CONS); Pangu thô không tham gia
+    assert c.model.unique().tolist() == ["CONS-NET"] and c.sid.tolist() == ["A"]
+    assert abs(c.lat.iloc[0] - 12.0) < 0.05 and c.n_tv.iloc[0] == 3
+
+
+def test_ho_dong_thuan_sua_dang_ky_truoc():
+    assert HO["dong_thuan_sua"] == [("CONS-NET", "CONS"), ("CONS-NET", "NET-anh-pp-D2")]
