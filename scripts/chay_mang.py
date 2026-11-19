@@ -38,6 +38,15 @@ for _b in ("NET", "NET-anh", "NET-anh-mt", "NET-qk"):
         TAT[f"{_b}-{_s}"], SEED_KHAC[f"{_b}-{_s}"] = TAT[_b], _kw
 
 
+def _bo_anh(mau, tat):
+    """Biến thể tắt nhánh ảnh: thay mảng ảnh (n, 3, 128, 128) bằng số 0 nhỏ (n, 3, 8, 8). Nhánh ảnh không có thành phần
+    ngẫu nhiên và đầu ra bị nhân 0 khi tắt, nên dự báo không đổi; bớt khoảng 3 GB RAM (mẫu pp D2 và bản chuẩn hoá),
+    tránh hết RAM như lần 19/11/2026."""
+    if "anh" not in tat:
+        return mau
+    return replace(mau, anh=np.zeros((len(mau.khoa), 3, 8, 8), np.float32))
+
+
 def _co_chua_kiem(co, dq, nen, ten):
     """Các ca của tầng ten bị cờ tracker (co_tracker_<nen>.csv) mà doi_quy_dao.csv chưa có kết quả bám lại cho nen."""
     da = dq[dq.model == nen][["sid", "t0"]].drop_duplicates().assign(_da=True)
@@ -215,6 +224,8 @@ def main():
         if a.tu_nam:
             mau = loc_mau(mau, mau.khoa.season.to_numpy() >= a.tu_nam)
         chia = folds_tang(mau.khoa, a.thiet_ke) if a.tang else folds(mau.khoa, a.thiet_ke)
+    if not a.bien_the.startswith("TXTC"):
+        mau = _bo_anh(mau, TAT[a.bien_the])
     # GraphCast không có 2021: lần giữ ra không có mẫu test thì bỏ (không thì dự báo trên tập rỗng sẽ lỗi)
     chia = [c for c in chia if c[2].any()]
     wp = (mau.khoa.basin == "WP").to_numpy() if a.tang else None

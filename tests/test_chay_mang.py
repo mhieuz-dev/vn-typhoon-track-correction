@@ -65,3 +65,11 @@ def test_bien_the_seed_khac_va_ablation_pp():
         assert cm.SEED_KHAC[f"{b}-s2"] == dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)
         assert cm.SEED_KHAC[f"{b}-s3"] == dict(seeds=(10, 11, 12, 13, 14), seed_chon=10)
     assert "NET-anh" not in cm.SEED_KHAC   # bộ seed gốc giữ nguyên (0-4)
+
+
+def test_bo_anh_chi_khi_tat_anh():
+    cm = _load()
+    m = _mau([2021, 2022], ["WP", "WP"], "B")
+    assert cm._bo_anh(m, ("o",)).anh is m.anh
+    nho = cm._bo_anh(m, ("anh", "o"))
+    assert nho.anh.shape == (2, 3, 8, 8) and not nho.anh.any() and nho.o is m.o
