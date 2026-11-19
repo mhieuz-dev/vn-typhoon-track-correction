@@ -38,6 +38,18 @@ Giả thuyết mùa 2026 (thiet_ke_paper.md, đoạn đăng ký 12/11/2026, đ�
 bước 6): SHA-256 của nguyên câu "Giả thuyết cho mùa 2026 ... chứa 0,7." (UTF-8, 250 ký tự) là
 5fa07407f2756019811fce7c269a98c442e5566f30a369fbd1779104549d9195. Ghi vào đây để có mốc thời gian trong git,
 trước mọi lần chấm 2026.
+
+Thêm ngày 20/11/2026 theo rà soát độc lập lần 2, TRƯỚC khi tải hay tính bất kỳ số nào dưới đây:
+"sst_van_hanh"  (độ nhạy) SST của ca test lấy từ nhiệt độ bề mặt trong phân tích GFS 0,5° f000 tại t0 (TMP:surface, chỉ ô
+                biển LAND:surface = 0, độ C, trung bình 200 và 500 km quanh CARQ; có ở lúc phát tin như chính điều kiện
+                đầu của Pangu-GFS) thay cho OISST bản final ngày t0-1; train giữ nguyên OISST (perfect-prog).
+                NET-anh-sstg-pp-D2 trừ {NET-anh-pp-D2, Pangu} x 5 = 10, theo cặp, bỏ một mùa.
+"cham_usa"      (độ nhạy, chỉ mô tả lại họ chính) bốn cặp của họ van_hanh chấm theo vị trí USA_LAT, USA_LON (JTWC, cùng cơ
+                quan với CARQ) thay vì LAT, LON gộp của IBTrACS, trên đúng các ca của mẫu đồng nhất họ van_hanh có vị trí
+                USA; Holm 20 như họ van_hanh. Chọn mẫu ("tc") giữ theo IBTrACS như bảng chính.
+Giả thuyết bổ sung mùa 2026: SHA-256 của nguyên câu "Giả thuyết bổ sung cho mùa 2026 ... ở 96 và 120 giờ." (UTF-8,
+280 ký tự, chép ở thiet_ke_paper.md đoạn rà soát lần 2) là
+bfbe44dd4f325fe1b4948dd6d4731688da7f81d45de7d805722ceb624c8ba1e3.
 """
 import gzip
 from pathlib import Path
@@ -67,6 +79,7 @@ HO = {
     "ablation_pp": [(f"{v}-pp-D2x3", "NET-anh-pp-D2x3") for v in ("NET", "NET-anh-mt", "NET-qk")],
     "van_hanh_x3": [("NET-anh-pp-D2x3", b) for b in ("PANG_v100", "CONS", "XGB-pp-D2", "TXTCr-pp-D2")],
     "dong_thuan_sua": [("CONS-NET", "CONS"), ("CONS-NET", "NET-anh-pp-D2")],
+    "sst_van_hanh": [("NET-anh-sstg-pp-D2", b) for b in ("NET-anh-pp-D2", "PANG_v100")],
 }
 THANH_VIEN_SUA = ("NET-anh-pp-D2", "NET-anh-GRAP-pp-D0", "NET-anh-FOUR-pp-D0")
 GOP_SEED = ("NET", "NET-anh", "NET-anh-mt", "NET-qk")
