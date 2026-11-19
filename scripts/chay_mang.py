@@ -54,6 +54,13 @@ def _co_chua_kiem(co, dq, nen, ten):
     return c[c._da.isna()].drop(columns="_da").reset_index(drop=True)
 
 
+SST_OP = ""   # "_gfs": họ độ nhạy sst_van_hanh, SST ca test lấy từ phân tích GFS (scripts/tai_sst_gfs.py)
+
+
+def file_sst_op(ten):
+    return VH / f"sst_{ten}{SST_OP}.csv"
+
+
 def _op(inits, env, sst, ten, nen=PANGU):
     """Đổi nguồn t0 của tầng ten (D0 là WP 2021-2025) sang vận hành: inits theo CARQ (bỏ mẫu không ghép được, in số và
     lý do), môi trường hạn 0 tính quanh CARQ (ghi nhãn "op" trong file, đổi thành "best" là nhãn hạn 0 mà
@@ -74,7 +81,7 @@ def _op(inits, env, sst, ten, nen=PANGU):
     assert set(e0.model) == {"op"} and (e0.lead_h == 0).all()
     env = pd.concat([env[env.model != "best"], e0.assign(model="best")], ignore_index=True)
     lech = op[["sid", "t0"]].assign(dlat=op.lat0 - op.lat0_bt, dlon=(op.lon0 - op.lon0_bt + 180) % 360 - 180)
-    sst = None if sst is None else read_csv_t0(VH / f"sst_{ten}.csv")
+    sst = None if sst is None else read_csv_t0(file_sst_op(ten))
     return op, env, sst, qua_khu_op(op, op[["sid", "t0"]]), VH / f"moi_truong_{ten}" / "o", lech
 
 
@@ -190,14 +197,20 @@ def main():
     ap.add_argument("--nen", choices=["PANG_v100", "GRAP_v100", "FOUR_v200"], default=PANGU,
                     help="bước 5c: mô hình AI được sửa")
     ap.add_argument("--tu-nam", type=int, help="bước 5c: chỉ giữ mùa từ năm này (đối chứng cùng mẫu với GraphCast)")
+    ap.add_argument("--sst-op", choices=["oisst", "gfs"], default="oisst",
+                    help="họ sst_van_hanh: nguồn SST của ca test vận hành (chỉ với --dau-vao pp)")
     a = ap.parse_args()
+    global SST_OP
+    if a.sst_op == "gfs":
+        assert a.dau_vao == "pp", "--sst-op gfs chỉ dùng cho perfect-prog"
+        SST_OP = "_gfs"
     op, pp = a.dau_vao == "op", a.dau_vao == "pp"
     khac_mac_dinh = op or pp or a.nen != PANGU or a.tu_nam
     assert a.tang or not khac_mac_dinh, "các cờ bước 5c chỉ chạy theo tầng (--tang)"
     out = ROOT / "ket_qua" / ("van_hanh" if khac_mac_dinh else "mo_rong") if a.tang else OUT
     hau_to = f"_{a.tang}" if a.tang else ""
     ten = (a.bien_the + ("" if a.nen == PANGU else "-" + a.nen[:4]) + (f"-tu{a.tu_nam}" if a.tu_nam else "")
-           + ("-op" if op else "-pp" if pp else ""))
+           + ("-sstg" if SST_OP else "") + ("-op" if op else "-pp" if pp else ""))
     import torch
     from stormtrack.thiet_bi import thiet_bi
     dev = thiet_bi()
