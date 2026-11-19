@@ -140,6 +140,21 @@ def gop_seed(e):
     return pd.concat([e, *them], ignore_index=True) if them else e
 
 
+def doc_usa(csv_path):
+    """Vị trí USA_LAT, USA_LON (JTWC ở WP) của IBTrACS theo (sid, time)."""
+    d = pd.read_csv(csv_path, skiprows=[1], usecols=["SID", "ISO_TIME", "USA_LAT", "USA_LON"], dtype=str,
+                    keep_default_na=False)
+    return pd.DataFrame({"sid": d.SID, "time": pd.to_datetime(d.ISO_TIME),
+                         "usa_lat": pd.to_numeric(d.USA_LAT, errors="coerce"),
+                         "usa_lon": pd.to_numeric(d.USA_LON, errors="coerce")})
+
+
+def doi_vi_tri_usa(storms, usa):
+    """Họ cham_usa: đích là vị trí USA thay vị trí gộp; điểm không có vị trí USA bị bỏ. Cờ tc, gió giữ như IBTrACS."""
+    s = storms.merge(usa, on=["sid", "time"], how="inner").dropna(subset=["usa_lat", "usa_lon"])
+    return s.assign(lat=s.usa_lat, lon=s.usa_lon).drop(columns=["usa_lat", "usa_lon"]).reset_index(drop=True)
+
+
 def tap_do_nhay(e, op):
     """Tập con độ nhạy của bảng sai số e theo đầu vào CARQ tại t0 (op_t0.csv, chỉ tầng D0 là ca test)."""
     o = op[op.tang == "D0"]
@@ -168,6 +183,7 @@ def in_bang(t, tieu_de):
 def main():
     VH.mkdir(parents=True, exist_ok=True)
     storms = load_storms(ROOT / "du_lieu" / "ibtracs" / "wp.csv", SEASONS)
+    storms_usa = doi_vi_tri_usa(storms, doc_usa(ROOT / "du_lieu" / "ibtracs" / "wp.csv"))
     for tk in ("loso", "thoi_gian"):
         tr = doc(tk)
         if not any("-pp-" in m or "-op-" in m for m in set(tr.model)):
@@ -195,6 +211,15 @@ def main():
                     index="cap", columns="lead_h", values="n").to_string())
             if vung != "wnp" or not len(chinh):
                 continue
+            # họ cham_usa: cùng ca của mẫu đồng nhất họ van_hanh, đích là vị trí USA (JTWC)
+            k = ["model", "sid", "t0", "lead_h"]
+            eu = chon_mau(match_errors(tr[tr.model.isin(set(chinh.model))], storms_usa), "tc")
+            eu = add_storm_groups(eu.merge(chinh[k], on=k))
+            for unit, suf in (("sid", ""), ("nhom", "_nhom")):
+                t = bang_cap(eu, ("van_hanh",), unit)
+                t.to_csv(VH / f"do_nhay_cham_usa_{tk}{suf}.csv", index=False)
+                in_bang(t, f"{tk} độ nhạy cham_usa (đích USA_LAT/LON, giữ {len(eu) / len(chinh):.1%} dòng) theo {unit}:")
+            print(f"{tk} cham_usa km:\n" + summary(eu).pivot(index="lead_h", columns="model", values="mean_km").round(1).to_string())
             for ten_tap, tap in tap_do_nhay(chinh, read_csv_t0(ROOT / "du_lieu" / "van_hanh" / "op_t0.csv")).items():
                 for unit, suf in (("sid", ""), ("nhom", "_nhom")):
                     t = bang_cap(tap, ("van_hanh",), unit)

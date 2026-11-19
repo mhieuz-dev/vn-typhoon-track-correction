@@ -59,3 +59,15 @@ def test_dong_thuan_sua_la_trung_binh_cac_ban_net_da_sua():
 
 def test_ho_dong_thuan_sua_dang_ky_truoc():
     assert HO["dong_thuan_sua"] == [("CONS-NET", "CONS"), ("CONS-NET", "NET-anh-pp-D2")]
+
+
+def test_doi_vi_tri_usa_thay_lat_lon_giu_co_tc():
+    from bang_van_hanh import doi_vi_tri_usa
+    t = pd.to_datetime(["2022-08-01 00:00", "2022-08-01 06:00", "2022-08-01 12:00"])
+    storms = pd.DataFrame({"sid": ["A"] * 3, "time": t, "lat": [10.0, 11.0, 12.0], "lon": [130.0, 131.0, 132.0],
+                           "tc": [True, True, False], "wind": [40.0, 50.0, 30.0]})
+    usa = pd.DataFrame({"sid": ["A", "A"], "time": t[:2], "usa_lat": [10.2, np.nan], "usa_lon": [130.1, 131.5]})
+    s = doi_vi_tri_usa(storms, usa)
+    assert s.lat.tolist()[0] == 10.2 and s.lon.tolist()[0] == 130.1
+    # thiếu vị trí USA (NaN hoặc không có dòng) thì bỏ điểm đó, không lấy vị trí gộp thay vào
+    assert len(s) == 1 and s.tc.tolist() == [True] and s.wind.tolist() == [40.0]
