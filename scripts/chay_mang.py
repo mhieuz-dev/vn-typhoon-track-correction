@@ -29,6 +29,13 @@ TAT = {"NET": (), "NET-anh": ("anh",), "NET-o": ("o",), "NET-dan": ("dan",), "NE
 # NET-s2: NET chạy lại với seed khác (chọn 5, huấn luyện 5-9) làm sàn nhiễu huấn luyện cho các hiệu ablation vài km;
 # GPU không tái lập từng bit (AdaptiveAvgPool2d lan ngược trên CUDA không tất định).
 SEED_KHAC = {"NET-s2": dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)}
+# Bước 5d (sau rà soát 18/11/2026): ablation trên đầu vào vận hành (-pp) với ba bộ seed cho mỗi biến thể, bộ gốc 0-4,
+# -s2 là 5-9, -s3 là 10-14 (mỗi bộ là trung bình 5 mạng); NET-anh-mt bỏ ảnh, ô gió và dòng dẫn.
+TAT["NET-anh-mt"] = ("anh", "o", "dan")
+for _b in ("NET", "NET-anh", "NET-anh-mt", "NET-qk"):
+    for _s, _kw in {"s2": dict(seeds=(5, 6, 7, 8, 9), seed_chon=5),
+                    "s3": dict(seeds=(10, 11, 12, 13, 14), seed_chon=10)}.items():
+        TAT[f"{_b}-{_s}"], SEED_KHAC[f"{_b}-{_s}"] = TAT[_b], _kw
 
 
 def _co_chua_kiem(co, dq, nen, ten):

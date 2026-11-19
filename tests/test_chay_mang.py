@@ -55,3 +55,13 @@ def test_co_chua_kiem_bat_ca_co_tracker_chua_bam_lai():
     assert cm._co_chua_kiem(co, dq, "PANG_v100", "D0").sid.tolist() == ["B"]
     assert cm._co_chua_kiem(co, dq, "PANG_v100", "D1").sid.tolist() == ["C"]
     assert cm._co_chua_kiem(co, dq.assign(model="PANG_v100"), "PANG_v100", "D0").empty
+
+
+def test_bien_the_seed_khac_va_ablation_pp():
+    cm = _load()
+    assert cm.TAT["NET-anh-mt"] == ("anh", "o", "dan")
+    for b in ("NET", "NET-anh", "NET-anh-mt", "NET-qk"):
+        assert cm.TAT[f"{b}-s2"] == cm.TAT[b] and cm.TAT[f"{b}-s3"] == cm.TAT[b]
+        assert cm.SEED_KHAC[f"{b}-s2"] == dict(seeds=(5, 6, 7, 8, 9), seed_chon=5)
+        assert cm.SEED_KHAC[f"{b}-s3"] == dict(seeds=(10, 11, 12, 13, 14), seed_chon=10)
+    assert "NET-anh" not in cm.SEED_KHAC   # bộ seed gốc giữ nguyên (0-4)

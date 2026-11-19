@@ -22,6 +22,13 @@ Thêm sau rà soát độc lập (15/11/2026), là phân tích khám phá, khôn
 Độ nhạy (họ van_hanh trên tập con của mẫu đồng nhất): chỉ ca CARQ từ 34 kt (CARQ ghi cả giai đoạn áp thấp mà best
 track "tc" vẫn chấm), và chỉ ca có đủ vị trí CARQ t0-24 h (chuyển động 24 h; thiếu ở 17 % dòng test).
 
+Thêm ngày 19/11/2026, TRƯỚC khi train (bước 5d, theo rà soát thứ hai): mỗi biến thể dưới đây train ba bộ seed
+(gốc 0-4, -s2 5-9, -s3 10-14; mỗi bộ trung bình 5 mạng), perfect-prog D2, bỏ một mùa. Sai số mỗi ca lấy trung bình qua
+ba bộ (đuôi D2x3, chỉ ca có đủ ba bộ) rồi mới kiểm định, để nhiễu seed nằm trong phép thử.
+"ablation_pp"   {NET-pp (thêm ảnh Himawari), NET-anh-mt-pp (bỏ cả ô gió và dòng dẫn), NET-qk-pp (chỉ quỹ đạo quá khứ)}
+                trừ NET-anh-pp, cùng đuôi D2x3, x 5 hạn = 15: cái gì mang phần sửa khi chạy bằng đầu vào vận hành.
+"van_hanh_x3"   (phụ, độ bền theo seed) NET-anh-pp-D2x3 trừ {Pangu, CONS, XGB-pp-D2, TXTCr-pp-D2} x 5 = 20.
+
 Giả thuyết mùa 2026 (thiet_ke_paper.md, đoạn đăng ký 12/11/2026, đổi tên -op thành -pp cùng ngày; chấm một lần ở
 bước 6): SHA-256 của nguyên câu "Giả thuyết cho mùa 2026 ... chứa 0,7." (UTF-8, 250 ký tự) là
 5fa07407f2756019811fce7c269a98c442e5566f30a369fbd1779104549d9195. Ghi vào đây để có mốc thời gian trong git,
@@ -51,7 +58,10 @@ HO = {
             ("NET-anh-tu2022-pp-D0", "PANG_v100")],
     "aids": [("NET-anh-pp-D2", t) for t in AIDS],
     "sau_ra_soat": [("NET-anh-pp-D2", "NET-anh-pp-bt-D2"), ("TXTCr-pp-D2", "TXTCr-pp-bt-D2")],
+    "ablation_pp": [(f"{v}-pp-D2x3", "NET-anh-pp-D2x3") for v in ("NET", "NET-anh-mt", "NET-qk")],
+    "van_hanh_x3": [("NET-anh-pp-D2x3", b) for b in ("PANG_v100", "CONS", "XGB-pp-D2", "TXTCr-pp-D2")],
 }
+GOP_SEED = ("NET", "NET-anh", "NET-anh-mt", "NET-qk")
 CHINH = sorted({m for h in ("van_hanh", "gia_van_hanh") for c in HO[h] for m in c})
 
 
@@ -83,6 +93,23 @@ def doc(tk):
              doc_aids()[COLS], *_doc_file(MR, tk), *_doc_file(VH, tk)]
     tr = pd.concat(parts, ignore_index=True)
     return tr[pd.DatetimeIndex(tr.t0).year < 2026]
+
+
+def gop_seed(e):
+    """Thêm dòng <biến thể>-pp-D2x3: sai số mỗi ca (sid, t0, lead_h) lấy trung bình qua ba bộ seed (gốc, -s2, -s3),
+    chỉ ca có đủ ba bộ; các cột khác lấy từ bộ gốc."""
+    k = ["sid", "t0", "lead_h"]
+    them = []
+    for v in GOP_SEED:
+        ms = [f"{v}-pp-D2", f"{v}-s2-pp-D2", f"{v}-s3-pp-D2"]
+        g = e[e.model.isin(ms)]
+        if set(g.model) != set(ms):
+            continue
+        tb = g.groupby(k).err_km.agg(["mean", "size"]).reset_index()
+        tb = tb[tb["size"] == 3]
+        goc = g[g.model == ms[0]].drop(columns="err_km").merge(tb[[*k, "mean"]], on=k)
+        them.append(goc.rename(columns={"mean": "err_km"}).assign(model=f"{v}-pp-D2x3"))
+    return pd.concat([e, *them], ignore_index=True) if them else e
 
 
 def tap_do_nhay(e, op):
@@ -118,7 +145,7 @@ def main():
         if not any("-pp-" in m or "-op-" in m for m in set(tr.model)):
             print(f"{tk}: chưa có kết quả vận hành")
             continue
-        e = add_storm_groups(chon_mau(match_errors(tr, storms), "tc"))
+        e = add_storm_groups(gop_seed(chon_mau(match_errors(tr, storms), "tc")))
         for vung, sub in {"wnp": e, "scs": e[e.in_scs], "vn": e[e.near_vn]}.items():
             chinh = homogeneous(sub, [m for m in CHINH if m in set(sub.model)])
             if len(chinh):
@@ -128,7 +155,8 @@ def main():
                       + s.pivot(index="lead_h", columns="model", values="mean_km").round(1).to_string())
             for unit, suf in (("sid", ""), ("nhom", "_nhom")):
                 ts = [bang_cap(chinh, ("van_hanh", "gia_van_hanh"), unit) if len(chinh) else None,
-                      bang_cap(sub, ("huan_luyen_op", "nen", "aids", "sau_ra_soat"), unit)]
+                      bang_cap(sub, ("huan_luyen_op", "nen", "aids", "sau_ra_soat", "ablation_pp",
+                                              "van_hanh_x3"), unit)]
                 ts = [x for x in ts if x is not None]
                 if not ts:
                     continue
