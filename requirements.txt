@@ -23,3 +23,4 @@ satpy==0.60.0
 scipy==1.18.1
 xarray==2026.9.0
 xgboost-cpu==3.4.1
+matplotlib==3.11.2

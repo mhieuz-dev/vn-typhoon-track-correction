@@ -30,3 +30,18 @@ def test_bang_jma_du_nam_va_hang():
     assert sorted(bb.JMA_CHINH_THUC) == [2021, 2022, 2023, 2024]
     assert all(len(v) == 5 for v in bb.JMA_CHINH_THUC.values())
     assert bb.JMA_CHINH_THUC[2023] == (61, 110, 165, 249, 356)
+
+
+def _load_ve():
+    p = Path(__file__).resolve().parents[1] / "scripts" / "ve_hinh_bai_bao.py"
+    spec = importlib.util.spec_from_file_location("ve_hinh_bai_bao", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_y_nghia_can_ca_hai_don_vi():
+    vh = _load_ve()
+    ps = pd.Series([0.01, 0.01, 0.20, 0.05])
+    pn = pd.Series([0.02, 0.30, 0.01, 0.01])
+    assert vh.co_y_nghia(ps, pn).tolist() == [True, False, False, False]
