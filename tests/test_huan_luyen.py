@@ -97,3 +97,29 @@ def test_seed_chon_truyen_vao_chon_long(monkeypatch):
     m = _mau(n_mua=3)
     H.chay_mang(m, "thoi_gian", seeds=(7,), seed_chon=5, luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=2, moc=1)
     assert set(thay) == {5, 7}
+
+
+def test_chon_long_chi_danh_gia_tren_mask(monkeypatch):
+    """Bước 5b: chọn cấu hình bên trong chỉ chấm trên WP của mùa bỏ ra; mùa không có WP thì bỏ qua."""
+    import stormtrack.huan_luyen as H
+    goc, thay = H.huan_luyen, []
+
+    def ghi(mau, idx, ch, n_epoch, seed, tat, idx_danh_gia=None, **kw):
+        thay.append(np.asarray(idx_danh_gia))
+        return goc(mau, idx, ch, n_epoch, seed, tat, idx_danh_gia=idx_danh_gia, **kw)
+
+    monkeypatch.setattr(H, "huan_luyen", ghi)
+    m = _mau(n_mua=4)
+    wp = np.arange(len(m.khoa)) % 2 == 0
+    wp[m.khoa.season.to_numpy() == 2022] = False
+    H.chon_long(m, np.ones(len(wp), bool), frozenset(), luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=2, moc=1,
+                chi_danh_gia=wp)
+    assert len(thay) == 4 and all(wp[i].all() for i in thay)
+
+
+def test_chay_mang_nhan_chia_tu_ngoai():
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    chia = [("x", s != 2025, (s == 2025) & (np.arange(len(s)) < 70))]
+    tr, chon = chay_mang(m, None, seeds=(0,), chia=chia, luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=2, moc=1)
+    assert set(tr.fold) == {"x"} and set(tr.sid) <= set(m.khoa.sid[chia[0][2]])

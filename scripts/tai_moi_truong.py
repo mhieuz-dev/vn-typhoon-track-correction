@@ -26,7 +26,7 @@ COLS = ["sid", "t0", "lead_h", "model", "vi_tri", "lat", "lon", "steer_u", "stee
         "shear_u", "shear_v", "trang_thai"]
 
 
-def positions(inits, tracks, lead_h):
+def positions(inits, tracks, lead_h, box_nen=BOX_NEN):
     """Vị trí tính đặc trưng: hạn 0 là best track t0 (model "best"); hạn L là vị trí dự báo của từng mô hình,
     NaN giữ nguyên khi mô hình mất dấu."""
     if lead_h == 0:
@@ -42,7 +42,7 @@ def positions(inits, tracks, lead_h):
     last = (tracks[(tracks.lead_h < lead_h) & tracks.lat.notna()].sort_values("lead_h")
             .groupby(keys)[["lat", "lon"]].last().rename(columns={"lat": "lat_c", "lon": "lon_c"}))
     tr = tr.merge(last, left_on=keys, right_index=True, how="left")
-    la0, la1, lo0, lo1 = BOX_NEN
+    la0, la1, lo0, lo1 = box_nen
     sat_mep = ((tr.lat_c >= la1 - MEP_DEG) | (tr.lat_c <= la0 + MEP_DEG)
                | (tr.lon_c >= lo1 - MEP_DEG) | (tr.lon_c <= lo0 + MEP_DEG))
     ly_do = np.where(tr.co_file.isna(), "khong_file",
@@ -51,22 +51,23 @@ def positions(inits, tracks, lead_h):
                          "vi_tri": tr.model.values, "lat": tr.lat.values, "lon": tr.lon.values, "ly_do": ly_do})
 
 
-def job(t0, inits, tracks, o_dir):
+def job(t0, inits, tracks, o_dir, lay=None, box_nen=BOX_NEN):
     """Trả (t0, None) khi có lỗi (mạng, giải mã, kiểm giá trị) để t0 không vào log và được làm lại ở lần sau."""
     try:
-        return _job(t0, inits, tracks, o_dir)
+        return _job(t0, inits, tracks, o_dir, lay, box_nen)
     except Exception as e:
         print(f"{t0}: {type(e).__name__}: {e}", flush=True)
         return t0, None
 
 
-def _job(t0, inits, tracks, o_dir):
+def _job(t0, inits, tracks, o_dir, lay=None, box_nen=BOX_NEN):
+    """lay(t0, lead) trả Dataset trường như gfs.fetch_fields (mặc định chính nó); box_nen là ô cắt của dữ liệu nền."""
     rows, patches = [], {}
     for lead in LEADS:
-        pos = positions(inits, tracks, lead)
+        pos = positions(inits, tracks, lead, box_nen)
         if pos.empty:
             continue
-        ds = fetch_fields(t0, lead)
+        ds = (lay or fetch_fields)(t0, lead)
         for r in pos.itertuples():
             if ds is None:
                 feat, st = [np.nan] * 6, "missing"

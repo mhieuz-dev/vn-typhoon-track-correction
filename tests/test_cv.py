@@ -44,3 +44,38 @@ def test_folds_rejects_2026_and_bad_design():
         folds(d, "loso")
     with pytest.raises(ValueError):
         folds(_df([("B", "2025-08-01", 2025)]), "ngau_nhien")
+
+
+def _khoa_tang():
+    rows = [(f"{b}{y}", y, b) for y in (2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025) for b in ("WP", "NA", "SP")]
+    return pd.DataFrame(rows, columns=["sid", "season", "basin"])
+
+
+def test_folds_tang_test_chi_wp_va_bo_ca_nam_test_khoi_train():
+    from stormtrack.cv import folds_tang
+    k = _khoa_tang()
+    f = folds_tang(k, "loso")
+    assert [n for n, _, _ in f] == [str(y) for y in SEASONS]
+    for n, tr, te in f:
+        y = int(n)
+        assert set(k[te].basin) == {"WP"} and set(k[te].season) == {y}
+        assert not (k[tr].season == y).any() and set(k[tr].basin) == {"WP", "NA", "SP"}
+    (n, tr, te), = folds_tang(k, "thoi_gian")
+    assert k[tr].season.max() == 2023 and 2018 in set(k[tr].season)
+    assert set(k[te].season) == {2024, 2025} and set(k[te].basin) == {"WP"}
+
+
+def test_folds_tang_khop_folds_khi_chi_co_wp_2021_2025():
+    from stormtrack.cv import folds_tang
+    k = _khoa_tang()
+    k = k[(k.basin == "WP") & (k.season >= 2021)].reset_index(drop=True)
+    for d in ("loso", "thoi_gian"):
+        for (a, tra, tea), (b, trb, teb) in zip(folds(k, d), folds_tang(k, d)):
+            assert a == b and (tra == trb).all() and (tea == teb).all()
+
+
+def test_folds_tang_tu_choi_2026():
+    from stormtrack.cv import folds_tang
+    k = pd.concat([_khoa_tang(), pd.DataFrame({"sid": ["x"], "season": [2026], "basin": ["NA"]})])
+    with pytest.raises(ValueError):
+        folds_tang(k, "loso")

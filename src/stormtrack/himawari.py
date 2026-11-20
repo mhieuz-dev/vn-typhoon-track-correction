@@ -47,6 +47,14 @@ def slot_urls(t, segments, sat=None):
             f"HS_H0{n}_{t:%Y%m%d_%H%M}_B13_FLDK_R20_S{s:02d}10.DAT.bz2" for s in segments]
 
 
+
+def slot_url_mot_file(t, sat=None):
+    """Kho 2018-2019 (một phần 2020) lưu cả đĩa B13 thành một file S0101 thay vì 10 đoạn (kiểm 03/11/2026)."""
+    sat = sat or sat_for(t)
+    return (f"https://{sat}.s3.amazonaws.com/AHI-L1b-FLDK/{t:%Y/%m/%d/%H%M}/"
+            f"HS_H0{sat[-1]}_{t:%Y%m%d_%H%M}_B13_FLDK_R20_S0101.DAT.bz2")
+
+
 def _wrap(lon):
     return (np.asarray(lon, dtype=float) + 180) % 360 - 180
 

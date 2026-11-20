@@ -144,3 +144,11 @@ def test_per_storm_fallback_when_union_segment_missing(monkeypatch, tmp_path):
     t0 = pd.Timestamp("2024-09-04 00:00")
     _, res = mod.job(t0, [("A", 15.0, 120.0), ("B", 25.0, 120.0)], tmp_path)
     assert res["A"][1] == ["2024090317509", "2024090320509", "2024090323509"] and res["B"][1] == [""] * 3
+
+
+def test_url_mot_file_ca_dia_truoc_2020():
+    """Kho AWS 2018-2019 lưu cả đĩa B13 thành một file S0101 thay vì 10 đoạn S0110..S1010 (kiểm 03/11/2026)."""
+    from stormtrack.himawari import slot_url_mot_file
+    t = pd.Timestamp("2018-01-02 23:50")
+    assert slot_url_mot_file(t, "noaa-himawari8") == ("https://noaa-himawari8.s3.amazonaws.com/AHI-L1b-FLDK/2018/01/02/2350/"
+                                                      "HS_H08_20180102_2350_B13_FLDK_R20_S0101.DAT.bz2")

@@ -87,6 +87,28 @@ def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o):
                    np.isfinite(dich).all(axis=2), pangu)
 
 
+LUU_VUC_COT = tuple(f"lv_{b}" for b in ("EP", "NA", "NI", "SI", "SP", "WP"))
+_NAM = ("SI", "SP")
+
+
+def them_luu_vuc(mau, basin, era5):
+    """Bước 5b: thêm vào đặc trưng tĩnh one-hot lưu vực, cờ khởi tạo ERA5, cờ thiếu ảnh (3 khung) và ô gió hạn 0; thêm
+    vào đặc trưng theo hạn cờ thiếu ô gió (o_thieu_L) để mạng phân biệt ô thiếu với giá trị trung bình. Bán cầu Nam: sin,
+    cos ngày trong năm đổi dấu (lệch nửa năm), các đại lượng khác đã lật gương lúc nạp."""
+    basin = np.asarray(basin)
+    tinh = mau.tinh.copy()
+    nam = np.isin(basin, _NAM)
+    for c in ("doy_sin", "doy_cos"):
+        j = mau.cot_tinh.index(c)
+        tinh[nam, j] = -tinh[nam, j]
+    lv = np.stack([basin == c[3:] for c in LUU_VUC_COT], axis=1).astype(np.float32)
+    them = np.concatenate([lv, np.asarray(era5, np.float32)[:, None], mau.anh_thieu, mau.o_thieu[:, :1]], axis=1)
+    cot = (*LUU_VUC_COT, "khoi_tao_era5", "anh_thieu_0", "anh_thieu_1", "anh_thieu_2", "o_thieu_0")
+    han = np.concatenate([mau.han, mau.o_thieu[:, 1:, None]], axis=2)
+    return replace(mau, tinh=np.concatenate([tinh, them], axis=1).astype(np.float32), han=han.astype(np.float32),
+                   cot_tinh=mau.cot_tinh + cot, cot_han=mau.cot_han + ("o_thieu_L",))
+
+
 def _z(x, ref, axis):
     m, s = np.nanmean(ref, axis=axis, keepdims=True), np.nanstd(ref, axis=axis, keepdims=True)
     return np.nan_to_num((x - m) / np.where(s > 0, s, 1.0)).astype(np.float32)
@@ -95,16 +117,37 @@ def _z(x, ref, axis):
 def chuan_hoa(mau, train_mask):
     """Chuẩn hoá theo thống kê chỉ của hàng train; NaN thành 0 và thêm cột cờ thiếu (tên cột + "_thieu")."""
     tr = np.asarray(train_mask, bool)
-    anh = np.where(mau.anh_thieu[:, :, None, None] > 0, np.nan, mau.anh)
-    o = np.where(mau.o_thieu[:, :, None, None, None] > 0, np.nan, mau.o)
-    o_ref = o[tr].transpose(2, 0, 1, 3, 4).reshape(o.shape[2], -1)
-    m, s = np.nanmean(o_ref, axis=1), np.nanstd(o_ref, axis=1)
-    o = np.nan_to_num((o - m[None, None, :, None, None]) / np.where(s > 0, s, 1)[None, None, :, None, None])
-    a_ref = anh[tr]
-    anh = np.nan_to_num((anh - np.nanmean(a_ref)) / np.nanstd(a_ref))
+    # Tính theo từng kênh, ghi đè tại chỗ: bản cũ tạo vài bản sao cả mảng (o khoảng 1,1 GB ở D2), RAM 16 GB bị tràn.
+    o = mau.o.copy()
+    o[mau.o_thieu > 0] = np.nan
+    for k in range(o.shape[2]):
+        v = o[:, :, k]
+        ref = v[tr]
+        m, sd = np.nanmean(ref), np.nanstd(ref)
+        v -= m
+        v /= sd if sd > 0 else 1
+        np.nan_to_num(v, copy=False)
+    anh = mau.anh.copy()
+    anh[mau.anh_thieu > 0] = np.nan
+    # Chỉ lấy hàng có ít nhất một khung ảnh: hàng thiếu cả ba khung toàn NaN, bỏ qua không đổi mean, std mà đỡ 1 GB.
+    ref = anh[tr & (mau.anh_thieu < 1).any(axis=1)]
+    m, sd = np.nanmean(ref), np.nanstd(ref)
+    del ref
+    anh -= m
+    anh /= sd
+    np.nan_to_num(anh, copy=False)
     tinh = np.concatenate([_z(mau.tinh, mau.tinh[tr], 0), np.isnan(mau.tinh).astype(np.float32)], axis=1)
     han_ref = mau.han[tr].reshape(-1, mau.han.shape[2])
     han = np.concatenate([_z(mau.han, han_ref[None], (0, 1)), np.isnan(mau.han).astype(np.float32)], axis=2)
     return replace(mau, anh=anh.astype(np.float32), o=o.astype(np.float32), tinh=tinh, han=han,
                    cot_tinh=mau.cot_tinh + tuple(f"{c}_thieu" for c in mau.cot_tinh),
                    cot_han=mau.cot_han + tuple(f"{c}_thieu" for c in mau.cot_han))
+
+
+def noi_mau(ds):
+    """Nối các MauMang theo hàng (khoa đánh lại chỉ số); cột đặc trưng phải trùng tên và thứ tự."""
+    if any(m.cot_tinh != ds[0].cot_tinh or m.cot_han != ds[0].cot_han for m in ds):
+        raise ValueError("cột đặc trưng các tầng không trùng nhau")
+    mang = ("anh", "anh_thieu", "o", "o_thieu", "tinh", "han", "dich", "co_dich", "pangu")
+    return replace(ds[0], khoa=pd.concat([m.khoa for m in ds], ignore_index=True),
+                   **{k: np.concatenate([getattr(m, k) for m in ds]) for k in mang})

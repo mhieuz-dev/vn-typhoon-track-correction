@@ -118,3 +118,19 @@ def test_cols_param_and_empty_test_fold(monkeypatch):
     b = b[b.season >= 2022]                       # độ nhạy 2022-2025: fold 2021 không có mẫu test thì bỏ qua
     tr, sel = xh.chay_xgb(b, "loso", cols=xh.X_COLS_G)
     assert set(sel.fold) == {"2022", "2023", "2024", "2025"} and set(used) == {tuple(xh.X_COLS_G)}
+
+
+def test_xgb_tang_test_chi_wp_va_cham_trong_chi_wp(monkeypatch):
+    monkeypatch.setattr(xh, "LUOI", NHO)
+    b = _bang(n=20)
+    b["basin"] = np.where(np.arange(len(b)) % 2 == 0, "WP", "NA")
+    cham = []
+    real = xh._sai_so
+
+    def rec(models, df, cols):
+        cham.append(set(df.basin))
+        return real(models, df, cols)
+    monkeypatch.setattr(xh, "_sai_so", rec)
+    tr, sel = xh.chay_xgb(b, "loso", tang=True)
+    assert set(b.set_index(["sid", "t0"]).loc[list(zip(tr.sid, tr.t0))].basin) == {"WP"}
+    assert all(c == {"WP"} for c in cham)

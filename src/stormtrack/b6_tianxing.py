@@ -5,6 +5,8 @@ Giữ đúng code công bố: CyclonePredictionModel(use_field=True) (GRU, khôn
 AdaBelief lr 1,5e-4, StepLR 2 epoch gamma 0,7, batch 32, đích lon, lat tuyệt đối chuẩn hoá bằng hằng WPAC của họ. Bài
 báo ghi Soft-DTW và attention nhưng code công bố không có; mẫu của mình không có nhãn cường độ nên kênh MSW, MSLP không
 vào mất mát. Một thành viên (Pangu) thay cho 15 thành viên TianXing."""
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import torch
@@ -141,15 +143,26 @@ def _sai_so(mau, idx, p):
     return great_circle_km(la[co], lo[co], tla[co], tlo[co])
 
 
-def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=False):
-    """Quỹ đạo TXTC, hoặc TXTCr khi du (cột fold), và bảng (lr, số epoch) đã chọn theo fold."""
+def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=False, chia=None, chi_danh_gia=None,
+            tam=None):
+    """Quỹ đạo TXTC, hoặc TXTCr khi du (cột fold), và bảng (lr, số epoch) đã chọn theo fold.
+
+    tam: thư mục lưu kết quả từng fold; fold đã có file thì đọc lại, không train (mỗi fold tự đặt seed nên kết quả
+    như chạy liền). Lượt TXTCr loso D2 dài 6-8 h, máy treo giữa chừng thì không mất các fold đã xong."""
     dev = dev or torch.device("cpu")
     mua = mau.khoa.season.to_numpy()
     out, chon = [], []
-    for name, tr, te in folds(mau.khoa, design):
+    cham = np.ones(len(mua), bool) if chi_danh_gia is None else np.asarray(chi_danh_gia, bool)
+    for name, tr, te in chia if chia is not None else folds(mau.khoa, design):
+        if tam is not None and (Path(tam) / f"fold_{name}.csv").exists():
+            out.append(pd.read_csv(Path(tam) / f"fold_{name}.csv", parse_dates=["t0"], dtype={"fold": str}))
+            chon.append(pd.read_csv(Path(tam) / f"chon_{name}.csv").iloc[0].to_dict())
+            continue
         tong, dem = {(lr, ep): 0.0 for lr in lrs for ep in epochs}, 0
         for s in sorted(set(mua[tr])):
-            tr_in, te_in = tr & (mua != s), np.where(tr & (mua == s))[0]
+            tr_in, te_in = tr & (mua != s), np.where(tr & (mua == s) & cham)[0]
+            if len(te_in) == 0:
+                continue
             n_te = int(mau.co_dich[te_in].sum())
             mc_in = chuan_hoa(mau, tr_in)
             for lr in lrs:
@@ -157,6 +170,7 @@ def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=Fal
                 for ep in epochs:
                     tong[lr, ep] += log[ep] * n_te
             dem += n_te
+            del mc_in  # giải phóng trước lần chuẩn hoá sau: mỗi bản 2,3 GB ở D2, giữ hai bản cùng lúc thì OOM
         lr, n_ep = min(tong, key=tong.get)
         mc = chuan_hoa(mau, tr)
         nets = [_train(mau, mc, np.where(tr)[0], n_ep, s, dev, lr=lr, du=du)[0] for s in seeds]
@@ -169,4 +183,9 @@ def chay_b6(mau, design, epochs=EPOCHS, seeds=SEEDS, lrs=LR_B6, dev=None, du=Fal
                                  "lead_h": np.asarray(LEADS)[j], "lat": la[i, j], "lon": lo[i, j], "fold": name}))
         chon.append({"fold": name, "lr": lr, "n_epoch": n_ep, "err_trong": tong[lr, n_ep] / dem, "n_train": int(tr.sum()),
                      "n_tham_so": sum(p.numel() for p in nets[0].parameters())})
+        del mc, nets
+        if tam is not None:
+            Path(tam).mkdir(parents=True, exist_ok=True)
+            out[-1].to_csv(Path(tam) / f"fold_{name}.csv", index=False)
+            pd.DataFrame([chon[-1]]).to_csv(Path(tam) / f"chon_{name}.csv", index=False)
     return pd.concat(out, ignore_index=True), pd.DataFrame(chon)

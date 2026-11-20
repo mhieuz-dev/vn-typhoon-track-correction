@@ -14,3 +14,4 @@ where = ["src"]
 testpaths = ["tests"]
 markers = ["network: cần mạng, chạy bằng -m network"]
 addopts = "-m 'not network'"
+tmp_path_retention_policy = "failed"   # test_gio_ai ghi 2,2 GB mỗi lượt; giữ 3 lượt đã chiếm 8,7 GB ổ
