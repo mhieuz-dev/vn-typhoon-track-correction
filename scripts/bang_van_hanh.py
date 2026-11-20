@@ -83,7 +83,9 @@ HO = {
 }
 THANH_VIEN_SUA = ("NET-anh-pp-D2", "NET-anh-GRAP-pp-D0", "NET-anh-FOUR-pp-D0")
 GOP_SEED = ("NET", "NET-anh", "NET-anh-mt", "NET-qk")
-CHINH = sorted({m for h in ("van_hanh", "gia_van_hanh") for c in HO[h] for m in c})
+HO_CHINH = ("van_hanh", "gia_van_hanh")   # tính trên mẫu đồng nhất
+HO_PHU = tuple(h for h in HO if h not in HO_CHINH)   # tính theo cặp
+CHINH = sorted({m for h in HO_CHINH for c in HO[h] for m in c})
 
 
 def _doc_file(thu_muc, tk):
@@ -198,9 +200,7 @@ def main():
                 print(f"\n== {tk} {vung}: km, mẫu đồng nhất họ van_hanh ==\n"
                       + s.pivot(index="lead_h", columns="model", values="mean_km").round(1).to_string())
             for unit, suf in (("sid", ""), ("nhom", "_nhom")):
-                ts = [bang_cap(chinh, ("van_hanh", "gia_van_hanh"), unit) if len(chinh) else None,
-                      bang_cap(sub, ("huan_luyen_op", "nen", "aids", "sau_ra_soat", "ablation_pp",
-                                              "van_hanh_x3", "dong_thuan_sua"), unit)]
+                ts = [bang_cap(chinh, HO_CHINH, unit) if len(chinh) else None, bang_cap(sub, HO_PHU, unit)]
                 ts = [x for x in ts if x is not None]
                 if not ts:
                     continue

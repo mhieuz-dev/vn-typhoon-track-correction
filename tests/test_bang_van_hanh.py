@@ -71,3 +71,8 @@ def test_doi_vi_tri_usa_thay_lat_lon_giu_co_tc():
     assert s.lat.tolist()[0] == 10.2 and s.lon.tolist()[0] == 130.1
     # thiếu vị trí USA (NaN hoặc không có dòng) thì bỏ điểm đó, không lấy vị trí gộp thay vào
     assert len(s) == 1 and s.tc.tolist() == [True] and s.wind.tolist() == [40.0]
+
+
+def test_moi_ho_dang_ky_deu_duoc_tinh():
+    from bang_van_hanh import HO, HO_CHINH, HO_PHU
+    assert set(HO_CHINH) | set(HO_PHU) == set(HO) and not set(HO_CHINH) & set(HO_PHU)
