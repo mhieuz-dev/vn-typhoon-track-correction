@@ -141,3 +141,71 @@ def test_noi_mau_giu_thu_tu_va_tu_choi_cot_lech():
     assert c.o.shape[0] == c.tinh.shape[0] == c.co_dich.shape[0]
     with pytest.raises(ValueError):
         noi_mau([a, replace(b, cot_tinh=b.cot_tinh[::-1])])
+
+
+def test_o_han0_doc_tu_thu_muc_rieng(tmp_path):
+    # ô gió hạn 0 vận hành (quanh CARQ) nằm ở thư mục riêng; các hạn sau vẫn lấy từ file cũ
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    o0 = tmp_path / "o0"
+    o0.mkdir()
+    np.savez(o0 / f"S1_{T0:%Y%m%d%H}.npz", lead_0=np.full((16, 21, 21), 7.0, np.float32))
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, thu_muc_o0=o0)
+    goc = _mau(tmp_path)
+    assert (m.o[0, 0] == 7.0).all() and m.o_thieu[0, 0] == 0
+    np.testing.assert_array_equal(m.o[0, 1:], goc.o[0, 1:])
+    m2 = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, thu_muc_o0=tmp_path / "khong_co")
+    assert m2.o_thieu[0].tolist() == [1, 0, 0, 0, 0, 0]
+
+
+def test_qua_khu_truyen_xuong_bang_dac_trung(tmp_path):
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    qk = pd.DataFrame({"sid": ["S1"], "t0": [T0], "gio0": [45.0], "u12": [1.0], "v12": [2.0], "u24": [3.0],
+                       "v24": [4.0]})
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, qua_khu=qk)
+    assert m.tinh[0, COT_TINH.index("gio0")] == 45.0 and m.tinh[0, COT_TINH.index("v24")] == 4.0
+
+
+def test_dich_anh_doi_tam_sang_carq():
+    # ô 256x256 lưới 0,04 độ, hàng 0 ở phía bắc: tâm mới lệch bắc 0,08 độ, đông 0,12 độ thì ảnh trượt xuống 2 hàng,
+    # sang trái 3 cột; dải mép không có ảnh lấy giá trị mép
+    from stormtrack.mau_mang import dich_anh
+    bt = np.arange(3 * 256 * 256, dtype=np.float32).reshape(3, 256, 256)
+    out = dich_anh(bt, dlat=0.08, dlon=0.12)
+    np.testing.assert_array_equal(out[:, 2:, :253], bt[:, :254, 3:])
+    np.testing.assert_array_equal(out[:, 0, :253], bt[:, 0, 3:])
+    np.testing.assert_array_equal(out[:, 5, 253:], np.repeat(bt[:, 3, 255:256], 3, axis=1))
+    np.testing.assert_array_equal(dich_anh(bt, 0.0, 0.0), bt)
+
+
+def test_dung_mau_doi_tam_anh_khi_co_lech(tmp_path):
+    from stormtrack.mau_mang import dich_anh
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    lech = pd.DataFrame({"sid": ["S1"], "t0": [T0], "dlat": [0.4], "dlon": [-0.2]})
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, lech_anh=lech)
+    goc = np.load(a / f"S1_{T0:%Y%m%d%H}.npz")["bt"].astype(np.float32)
+    ky_vong = dich_anh(goc, 0.4, -0.2).reshape(3, 128, 2, 128, 2).mean(axis=(2, 4))
+    np.testing.assert_allclose(m.anh[0], ky_vong, rtol=1e-6)
+
+
+def test_nen_graphcast_doc_o_va_vi_tri_cua_graphcast(tmp_path):
+    tr = _tracks()
+    a, o = _files(tmp_path)
+    d = dict(np.load(o / f"S1_{T0:%Y%m%d%H}.npz"))
+    d |= {f"GRAP_v100_lead_{L}": np.full((16, 21, 21), float(L), np.float32) for L in LEADS}
+    np.savez(o / f"S1_{T0:%Y%m%d%H}.npz", **d)
+    m = dung_mau(_inits(), tr, _env(tr), _storms(), _sst(), a, o, nen="GRAP_v100")
+    assert (m.o[0, 3] == 72.0).all() and m.pangu[0, 2, 1] == pytest.approx(115.1)
+
+
+def test_loc_mau_giu_dung_hang():
+    from stormtrack.mau_mang import loc_mau, noi_mau
+    import test_huan_luyen as th
+    m = th._mau(n_mua=2)
+    k = m.khoa.season.to_numpy() != 2021
+    s = loc_mau(m, k)
+    assert len(s.khoa) == k.sum() and s.khoa.index.tolist() == list(range(k.sum()))
+    np.testing.assert_array_equal(s.tinh, m.tinh[k])
+    np.testing.assert_array_equal(noi_mau([loc_mau(m, ~k), s]).dich[k.sum() * 0:(~k).sum()], m.dich[~k])

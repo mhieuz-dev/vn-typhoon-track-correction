@@ -8,7 +8,7 @@ import requests
 import xarray as xr
 
 from stormtrack.ibtracs import init_times, load_storms
-from stormtrack.nhat_ky import append_csv, done_t0
+from stormtrack.nhat_ky import append_csv
 from stormtrack.sst import sst_quanh, url_sst
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,10 +40,23 @@ def _ngay(p, rows):
 def main():
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tang", choices=["D1", "D2"], help="tầng mở rộng bước 5b")
+    ap.add_argument("--tang", choices=["D0", "D1", "D2"], help="tầng mở rộng bước 5b (D0 chỉ dùng với --van-hanh)")
+    ap.add_argument("--van-hanh", action="store_true", help="bước 5c: SST quanh vị trí CARQ thay cho best track")
     a = ap.parse_args()
     global OUT
-    if a.tang:
+    assert a.tang or not a.van_hanh, "--van-hanh cần --tang"
+    if a.van_hanh:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("tai_moi_truong_op", Path(__file__).parent / "tai_moi_truong_op.py")
+        tmo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tmo)
+        from stormtrack.fetch import BAN_CAU_NAM
+        OUT = ROOT / "du_lieu" / "van_hanh" / f"sst_{a.tang}.csv"
+        inits = tmo.inits_op(a.tang)
+        # tra SST theo vĩ độ THẬT: inits_op đã lật gương bán cầu Nam
+        inits.loc[inits.basin.isin(BAN_CAU_NAM), "lat0"] *= -1
+    elif a.tang:
+        assert a.tang != "D0", "D0 thường chạy không có --tang"
         from stormtrack.fetch import BAN_CAU_NAM
         from stormtrack.mo_rong import mau_tang
         OUT = ROOT / "du_lieu" / "mo_rong" / f"sst_{a.tang}.csv"
@@ -53,8 +66,9 @@ def main():
     else:
         inits = init_times(load_storms(WP, NAM))
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    xong = done_t0(OUT) if OUT.exists() else set()
-    con = inits[~inits.t0.isin(xong)]
+    # bỏ qua theo cặp (sid, t0): mẫu mới ở một t0 đã làm (ví dụ thêm CARQ) vẫn phải được tính
+    xong = set(map(tuple, pd.read_csv(OUT, parse_dates=["t0"])[["sid", "t0"]].values)) if OUT.exists() else set()
+    con = inits[[k not in xong for k in zip(inits.sid, inits.t0)]]
     nhom = {u: g[["sid", "t0", "lat0", "lon0"]].itertuples(index=False, name=None)
             for u, g in con.groupby(con.t0.map(url_sst))}
     print(f"{len(inits)} mẫu, còn {len(con)} mẫu, {len(nhom)} file", flush=True)

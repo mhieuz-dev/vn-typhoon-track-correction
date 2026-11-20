@@ -18,6 +18,9 @@ LR, WD, BATCH = 1e-3, 1e-4, 64
 DON_VI = 100.0   # km; đích và đầu ra của mạng tính theo 100 km
 
 
+BT = "-bt"   # đuôi tên mô hình khi cùng mô hình dự báo trên mask phụ (đầu vào best track của các ca test, bước 5c)
+
+
 def _tensor(mau, idx, dev):
     f = lambda x: torch.as_tensor(x[idx], device=dev)
     return dict(anh=f(mau.anh), o=f(mau.o), tinh=f(mau.tinh), han=f(mau.han)), f(mau.dich) / DON_VI, f(mau.co_dich)
@@ -111,13 +114,37 @@ def du_bao(models, mau, idx, ten, dev=None):
 
 def chay_mang(mau, design, tat=frozenset(), ten="NET", seeds=SEEDS, dev=None, seed_chon=0, chia=None, chi_danh_gia=None,
               **kw):
-    """Quỹ đạo của mạng (cột fold) và bảng lựa chọn theo fold cho thiết kế "loso" hoặc "thoi_gian"."""
+    """Quỹ đạo của mạng (cột fold) và bảng lựa chọn theo fold cho thiết kế "loso" hoặc "thoi_gian". Phần tử chia có
+    mask thứ tư (mask phụ) thì cùng các mô hình của fold dự báo thêm trên đó, tên mô hình thêm đuôi BT."""
     out, chon = [], []
-    for name, tr, te in chia if chia is not None else folds(mau.khoa, design):
+    for name, tr, te, *phu in chia if chia is not None else folds(mau.khoa, design):
         c = chon_long(mau, tr, tat, dev=dev, seed=seed_chon, chi_danh_gia=chi_danh_gia, **kw)
         mc = chuan_hoa(mau, tr)
         models = [huan_luyen(mc, np.where(tr)[0], c["cau_hinh"], c["n_epoch"], s, tat, dev=dev)[0] for s in seeds]
         out.append(du_bao(models, mc, np.where(te)[0], ten, dev=dev).assign(fold=name))
+        if phu:
+            out.append(du_bao(models, mc, np.where(phu[0])[0], ten + BT, dev=dev).assign(fold=name))
         chon.append({"fold": name, **c["cau_hinh"], "n_epoch": c["n_epoch"],
                      "err_trong": float(c["bang"].err_km.min()), "n_train": int(tr.sum())})
+        # bỏ bản chuẩn hoá trước khi sang fold sau: mẫu pp D2 mỗi bản khoảng 2,7 GB, ba bản cùng lúc là vượt 9 GB
+        del mc, models
     return pd.concat(out, ignore_index=True), pd.DataFrame(chon)
+
+
+def du_bao_trong(mau, train_mask, cau_hinh, n_epoch, tat, seeds=SEEDS, chi_danh_gia=None, dev=None, ten="NET"):
+    """Dự báo ngoài fold bên trong train của một lần ngoài: mỗi mùa train lần lượt bị giữ ra, train lại đúng cấu hình
+    và số epoch đã chọn của lần ngoài (5 seed như mô hình cuối) trên các mùa còn lại, dự báo mùa giữ ra. Chỉ dùng để
+    ước lượng hệ số hiệu chuẩn sigma mà không nhìn mùa test. Cột mua_trong là mùa bị giữ ra."""
+    mua = mau.khoa.season.to_numpy()
+    cham = np.ones(len(mua), bool) if chi_danh_gia is None else np.asarray(chi_danh_gia, bool)
+    out = []
+    for s in sorted(set(mua[train_mask])):
+        tr_in = train_mask & (mua != s)
+        te_in = np.where(train_mask & (mua == s) & cham)[0]
+        if len(te_in) == 0:
+            continue
+        mc = chuan_hoa(mau, tr_in)
+        models = [huan_luyen(mc, np.where(tr_in)[0], cau_hinh, n_epoch, sd, tat, dev=dev)[0] for sd in seeds]
+        out.append(du_bao(models, mc, te_in, ten, dev=dev).assign(mua_trong=s))
+        del mc, models
+    return pd.concat(out, ignore_index=True)

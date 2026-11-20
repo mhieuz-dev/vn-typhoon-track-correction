@@ -37,31 +37,55 @@ def _ten(sid, t0):
     return f"{sid}_{pd.Timestamp(t0):%Y%m%d%H}.npz"
 
 
-def _anh(path):
+def dich_anh(bt, dlat, dlon, res=0.04):
+    """Dời ô ảnh (khung, 256, 256) trên lưới kinh vĩ đều res độ (hàng 0 ở phía bắc, himawari.crop_bt) sang tâm mới
+    lệch dlat, dlon độ so với tâm cũ (đầu vào vận hành: CARQ trừ best track). Dải mép không có ảnh lấy giá trị mép
+    (vài chục km ở rìa ô rộng khoảng 1.100 km), để khung không bị coi là thiếu."""
+    dr, dc = int(round(dlat / res)), int(round(dlon / res))
+    n_r, n_c = bt.shape[-2:]
+    r = np.clip(np.arange(n_r) - dr, 0, n_r - 1)
+    c = np.clip(np.arange(n_c) + dc, 0, n_c - 1)
+    return bt[..., r[:, None], c[None, :]]
+
+
+def _anh(path, lech=None):
     if not path.exists():
         return np.zeros((3, 128, 128), np.float32), np.ones(3, np.float32)
     d = np.load(path)
-    bt = d["bt"].astype(np.float32).reshape(3, 128, 2, 128, 2).mean(axis=(2, 4))
+    bt = d["bt"].astype(np.float32)
+    if lech is not None:
+        bt = dich_anh(bt, *lech)
+    bt = bt.reshape(3, 128, 2, 128, 2).mean(axis=(2, 4))
     thieu = (d["nan_frac"] > NAN_TOI_DA) | ~np.isfinite(bt).all(axis=(1, 2))
     bt[thieu] = np.nan
     return bt, thieu.astype(np.float32)
 
 
-def _o(path):
+def _o(path, path0=None, nen=PANGU):
+    """Ô gió hạn 0 và các hạn LEADS quanh mô hình nen; path0 (đầu vào vận hành) thay riêng ô hạn 0 bằng ô quanh CARQ."""
     o = np.full((6, 16, 21, 21), np.nan, np.float32)
-    if path.exists():
-        d = np.load(path)
-        for i, k in enumerate(["lead_0", *(f"{PANGU}_lead_{L}" for L in LEADS)]):
-            if k in d.files:
+    nguon = [(path, ["lead_0", *(f"{nen}_lead_{L}" for L in LEADS)])]
+    if path0 is not None:
+        nguon = [(path, [None, *nguon[0][1][1:]]), (path0, ["lead_0"])]
+    for p, keys in nguon:
+        if not p.exists():
+            continue
+        d = np.load(p)
+        for i, k in enumerate(keys):
+            if k is not None and k in d.files:
                 o[i] = d[k]
     thieu = ~np.isfinite(o).all(axis=(1, 2, 3))
     o[thieu] = np.nan
     return o, thieu.astype(np.float32)
 
 
-def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o):
-    """Một mẫu mỗi (sid, t0) mà Pangu còn bám ở ít nhất một hạn trong LEADS."""
-    bang = pd.concat([bang_dac_trung(inits, tracks, env, storms, L) for L in LEADS], ignore_index=True)
+def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o, thu_muc_o0=None, qua_khu=None, lech_anh=None,
+             nen=PANGU):
+    """Một mẫu mỗi (sid, t0) mà Pangu còn bám ở ít nhất một hạn trong LEADS. thu_muc_o0, qua_khu, lech_anh: đầu vào
+    vận hành (ô gió hạn 0 quanh CARQ, gió và chuyển động quá khứ từ CARQ, bảng sid, t0, dlat, dlon để dời tâm ảnh từ
+    best track sang CARQ); None thì như cũ. nen: mô hình được sửa (trường pangu là vị trí của nền)."""
+    bang = pd.concat([bang_dac_trung(inits, tracks, env, storms, L, qua_khu=qua_khu, nen=nen) for L in LEADS],
+                     ignore_index=True)
     bang = bang.merge(sst[["sid", "t0", *SST]], on=["sid", "t0"], how="left")
     khoa = bang[["sid", "t0", "season"]].drop_duplicates(["sid", "t0"]).sort_values(["t0", "sid"])
     khoa = khoa.reset_index(drop=True)
@@ -71,7 +95,7 @@ def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o):
     han = np.full((n, len(LEADS), len(COT_HAN)), np.nan, np.float32)
     dich = np.full((n, len(LEADS), 2), np.nan, np.float32)
     pangu = np.full((n, len(LEADS), 2), np.nan, np.float32)
-    pg = tracks[tracks.model == PANGU].set_index(["sid", "t0", "lead_h"])[["lat", "lon"]]
+    pg = tracks[tracks.model == nen].set_index(["sid", "t0", "lead_h"])[["lat", "lon"]]
     for j, L in enumerate(LEADS):
         b = idx[idx.lead_h == L]
         han[b["index"], j] = b[list(COT_HAN)].to_numpy(np.float32)
@@ -79,9 +103,11 @@ def dung_mau(inits, tracks, env, storms, sst, thu_muc_anh, thu_muc_o):
         keys = pd.MultiIndex.from_frame(b[["sid", "t0"]].assign(lead_h=L))
         pangu[b["index"], j] = pg.reindex(keys).to_numpy(np.float32)
     anh, anh_thieu, o, o_thieu = [], [], [], []
+    lech = {} if lech_anh is None else {(r.sid, pd.Timestamp(r.t0)): (r.dlat, r.dlon) for r in lech_anh.itertuples()}
     for sid, t0 in zip(khoa.sid, khoa.t0):
-        a, at = _anh(Path(thu_muc_anh) / _ten(sid, t0))
-        g, gt = _o(Path(thu_muc_o) / _ten(sid, t0))
+        a, at = _anh(Path(thu_muc_anh) / _ten(sid, t0), lech.get((sid, pd.Timestamp(t0))))
+        g, gt = _o(Path(thu_muc_o) / _ten(sid, t0), None if thu_muc_o0 is None else Path(thu_muc_o0) / _ten(sid, t0),
+                   nen)
         anh.append(a), anh_thieu.append(at), o.append(g), o_thieu.append(gt)
     return MauMang(khoa, np.stack(anh), np.stack(anh_thieu), np.stack(o), np.stack(o_thieu), tinh, han, dich,
                    np.isfinite(dich).all(axis=2), pangu)
@@ -142,6 +168,13 @@ def chuan_hoa(mau, train_mask):
     return replace(mau, anh=anh.astype(np.float32), o=o.astype(np.float32), tinh=tinh, han=han,
                    cot_tinh=mau.cot_tinh + tuple(f"{c}_thieu" for c in mau.cot_tinh),
                    cot_han=mau.cot_han + tuple(f"{c}_thieu" for c in mau.cot_han))
+
+
+def loc_mau(mau, mask):
+    """MauMang chỉ giữ các hàng mask (khoa đánh lại chỉ số)."""
+    mask = np.asarray(mask, bool)
+    mang = ("anh", "anh_thieu", "o", "o_thieu", "tinh", "han", "dich", "co_dich", "pangu")
+    return replace(mau, khoa=mau.khoa[mask].reset_index(drop=True), **{k: getattr(mau, k)[mask] for k in mang})
 
 
 def noi_mau(ds):

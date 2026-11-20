@@ -1,5 +1,5 @@
 """Đặc trưng môi trường cho tầng D1, D2 bằng đúng code bước 3 (scripts/tai_moi_truong.py), chỉ đổi nguồn trường và ô
-cắt theo lưu vực. Trường: GFS 0,5° khi t0 từ 2020-09-30, WeatherBench2 1,5° nội suy về 0,5° trước đó (Sửa đổi 1). Bán
+cắt theo lưu vực. Trường: GFS 0,5° khi t0 từ 2021-01-01 (GFS_TU), WeatherBench2 1,5° nội suy về 0,5° trước đó (Sửa đổi 1). Bán
 cầu Nam: cắt theo vĩ độ thật rồi lật gương (gfs.guong_truong), khớp quỹ đạo đã lật ở bam_tam_mo_rong. Mỗi việc là một
 (lưu vực, t0); chạy lại được (log theo lưu vực và t0).
 """

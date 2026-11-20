@@ -123,3 +123,75 @@ def test_chay_mang_nhan_chia_tu_ngoai():
     chia = [("x", s != 2025, (s == 2025) & (np.arange(len(s)) < 70))]
     tr, chon = chay_mang(m, None, seeds=(0,), chia=chia, luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=2, moc=1)
     assert set(tr.fold) == {"x"} and set(tr.sid) <= set(m.khoa.sid[chia[0][2]])
+
+
+def test_du_bao_trong_ngoai_fold_chi_trong_train(monkeypatch):
+    # dự báo ngoài fold bên trong train để ước lượng hệ số nón: mỗi mùa train lần lượt bị giữ ra, không chạm mùa test
+    import stormtrack.huan_luyen as H
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    tr = s != 2025
+    cham = np.ones(len(s), bool)
+    cham[s == 2022] = False   # mùa không có mẫu được chấm thì bỏ qua
+    goi = []
+    goc = H.huan_luyen
+    monkeypatch.setattr(H, "huan_luyen", lambda mau, idx, *a, **k: goi.append(set(mau.khoa.season.to_numpy()[idx]))
+                        or goc(mau, idx, *a, **k))
+    out = H.du_bao_trong(m, tr, {"an": 8, "dropout": 0.1}, 2, frozenset(), seeds=(0, 1), chi_danh_gia=cham,
+                         dev=torch.device("cpu"))
+    assert set(out.mua_trong) == {2021, 2023, 2024}
+    assert all(2025 not in g for g in goi) and len(goi) == 3 * 2
+    for mua_giu, g in zip([2021, 2021, 2023, 2023, 2024, 2024], goi):
+        assert mua_giu not in g
+    assert set(out.sid) <= set(m.khoa.sid[tr & cham]) and (out.sigma_km > 0).all()
+
+
+def _dem_ban_chuan_hoa(monkeypatch):
+    """Thay chuan_hoa bằng bản ghi lại số bản chuẩn hoá cũ còn sống mỗi lần tạo bản mới (mỗi bản cỡ 2,7 GB ở tầng pp)."""
+    import gc
+    import weakref
+    import stormtrack.huan_luyen as H
+    song, con_song = [], []
+
+    def ghi(mau, tr):
+        gc.collect()
+        con_song.append(sum(r() is not None for r in song))
+        mc = chuan_hoa(mau, tr)
+        song.append(weakref.ref(mc))
+        return mc
+    monkeypatch.setattr(H, "chuan_hoa", ghi)
+    return con_song
+
+
+def test_chay_mang_giai_phong_ban_chuan_hoa_giua_fold(monkeypatch):
+    # NET-anh-pp loso D2 bị OOM ở fold 2: bản chuẩn hoá của fold trước còn sống khi tạo bản mới
+    con_song = _dem_ban_chuan_hoa(monkeypatch)
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    chia = [(y, s != y, s == y) for y in (2024, 2025)]
+    chay_mang(m, None, seeds=(0,), chia=chia, luoi=[{"an": 8, "dropout": 0.1}], epoch_toi_da=1, moc=1,
+              dev=torch.device("cpu"))
+    assert len(con_song) > 2 and max(con_song) == 0
+
+
+def test_du_bao_trong_giai_phong_ban_chuan_hoa_giua_mua(monkeypatch):
+    import stormtrack.huan_luyen as H
+    con_song = _dem_ban_chuan_hoa(monkeypatch)
+    m = _mau(n_mua=3)
+    H.du_bao_trong(m, m.khoa.season.to_numpy() != 2025, {"an": 8, "dropout": 0.1}, 1, frozenset(), seeds=(0,),
+                   dev=torch.device("cpu"))
+    assert len(con_song) == 4 and max(con_song) == 0
+
+
+def test_chay_mang_mask_phu_cung_mo_hinh():
+    # bước 5c sau rà soát: chấm cùng mô hình trên đầu vào best track (mask phụ) để đo giá bỏ best track không lẫn
+    # nhiễu huấn luyện; mask phụ trùng mask test thì hai bộ dự báo phải giống hệt
+    from stormtrack.huan_luyen import BT
+    m = _mau(n_mua=3)
+    s = m.khoa.season.to_numpy()
+    te = s == 2025
+    tr, _ = chay_mang(m, None, seeds=(0,), chia=[("x", s != 2025, te, te.copy())], luoi=[{"an": 8, "dropout": 0.1}],
+                      epoch_toi_da=1, moc=1, ten="NET", dev=torch.device("cpu"))
+    a, b = tr[tr.model == "NET"].reset_index(drop=True), tr[tr.model == "NET" + BT].reset_index(drop=True)
+    assert len(a) > 0 and len(a) == len(b)
+    assert np.allclose(a[["lat", "lon", "sigma_km"]], b[["lat", "lon", "sigma_km"]])

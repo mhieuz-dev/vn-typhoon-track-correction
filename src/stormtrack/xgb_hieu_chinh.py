@@ -60,17 +60,22 @@ def _chon_va_du_bao(train, test, cols, chi_wp=False):
     return pred, {"params": best[0], "err_trong": best[1], "n_train": len(tr)}
 
 
-def chay_xgb(bang, design, cols=None, tang=False):
+def chay_xgb(bang, design, cols=None, tang=False, bang_test=None):
     """Quỹ đạo XGB (cột fold) và bảng siêu tham số đã chọn theo (fold, hạn) cho thiết kế "loso" hoặc "thoi_gian";
     cols mặc định X_COLS. Fold không có mẫu test (độ nhạy chỉ 2022-2025) thì bỏ qua. tang (bước 5b, bang có cột basin):
-    chia bằng folds_tang và vòng chọn bên trong chỉ chấm WP."""
+    chia bằng folds_tang và vòng chọn bên trong chỉ chấm WP. bang_test (bước 5c, perfect-prog): train trên bang (đầu vào
+    best track) nhưng mẫu test lấy từ bang_test (đầu vào vận hành) theo đúng cách chia của nó."""
     cols = X_COLS if cols is None else cols
+    chia = folds_tang if tang else folds
     preds, sel = [], []
     for lead, b in bang.groupby("lead_h"):
-        for name, tr, te in (folds_tang(b, design) if tang else folds(b, design)):
+        bt = b if bang_test is None else bang_test[bang_test.lead_h == lead]
+        te_bt = {name: te for name, _, te in chia(bt, design)}
+        for name, tr, _ in chia(b, design):
+            te = te_bt[name]
             if not te.any():
                 continue
-            pred, info = _chon_va_du_bao(b[tr], b[te], cols, *([True] if tang else []))
+            pred, info = _chon_va_du_bao(b[tr], bt[te], cols, *([True] if tang else []))
             preds.append(pred.assign(fold=name))
             sel.append({"fold": name, "lead_h": lead, **info["params"], "err_trong": info["err_trong"],
                         "n_train": info["n_train"]})
