@@ -1,0 +1,1 @@
+Giả thuyết cho mùa 2026 (chấm một lần ở bước 6, mô hình train trên 2018 đến 2025): NET-anh-op-D2 có sai số thấp hơn Pangu ở 24 đến 120 giờ (họ chính), ngang hoặc tốt hơn TXTCr-op-D2, và nón hiệu chuẩn có độ phủ 70 % nằm trong khoảng tin cậy chứa 0,7.

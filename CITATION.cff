@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Code for correcting tropical cyclone track errors of AI weather models with advisory-time inputs"
+version: 1.0.0
+date-released: 2026-11-30
+license: MIT
+repository-code: "https://github.com/mhieuz-dev/vn-typhoon-track-correction"
+authors:
+  - family-names: Ho
+    given-names: Minh-Hieu
+    affiliation: "University of Economics Ho Chi Minh City (UEH)"
+  - family-names: Le
+    given-names: Trong-Nghia
+    affiliation: "University of Economics Ho Chi Minh City (UEH)"
+  - family-names: Nguyen
+    given-names: Viet-Nam
+    affiliation: "University of Economics Ho Chi Minh City (UEH)"
+  - family-names: Nguyen
+    given-names: Thien-Bao
+    affiliation: "University of Economics Ho Chi Minh City (UEH)"

@@ -1,0 +1,1 @@
+Giả thuyết bổ sung cho mùa 2026 (đăng ký 20/11/2026, trước khi có best track 2026; mô hình train trên 2018 đến 2025, chấm một lần ở bước 6): CONS-NET có sai số quỹ đạo thấp hơn CONS ở 24 đến 120 giờ, và NET-pp-D2 (có ảnh Himawari) có sai số thấp hơn NET-anh-pp-D2 ở 96 và 120 giờ.
