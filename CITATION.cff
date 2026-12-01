@@ -8,6 +8,7 @@ repository-code: "https://github.com/mhieuz-dev/vn-typhoon-track-correction"
 authors:
   - family-names: Ho
     given-names: Minh-Hieu
+    orcid: "https://orcid.org/0009-0004-8863-3239"
     affiliation: "University of Economics Ho Chi Minh City (UEH)"
   - family-names: Le
     given-names: Trong-Nghia

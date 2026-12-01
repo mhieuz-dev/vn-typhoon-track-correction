@@ -4,10 +4,29 @@
   "description": "Code for the manuscript 'Correcting Tropical Cyclone Track Errors of AI Weather Models with Advisory-Time Inputs in the Western North Pacific', submitted to Weather and Forecasting. Includes the tracker, predictors, corrector network, baselines, statistical tests with registered families, cone calibration, figure scripts, tests, and the registered 2026 hypotheses with their SHA-256 digests.",
   "license": "MIT",
   "creators": [
-    {"name": "Ho, Minh-Hieu", "affiliation": "University of Economics Ho Chi Minh City (UEH)"},
-    {"name": "Le, Trong-Nghia", "affiliation": "University of Economics Ho Chi Minh City (UEH)"},
-    {"name": "Nguyen, Viet-Nam", "affiliation": "University of Economics Ho Chi Minh City (UEH)"},
-    {"name": "Nguyen, Thien-Bao", "affiliation": "University of Economics Ho Chi Minh City (UEH)"}
+    {
+      "name": "Ho, Minh-Hieu",
+      "affiliation": "University of Economics Ho Chi Minh City (UEH)",
+      "orcid": "0009-0004-8863-3239"
+    },
+    {
+      "name": "Le, Trong-Nghia",
+      "affiliation": "University of Economics Ho Chi Minh City (UEH)"
+    },
+    {
+      "name": "Nguyen, Viet-Nam",
+      "affiliation": "University of Economics Ho Chi Minh City (UEH)"
+    },
+    {
+      "name": "Nguyen, Thien-Bao",
+      "affiliation": "University of Economics Ho Chi Minh City (UEH)"
+    }
   ],
-  "keywords": ["tropical cyclone", "track forecast", "AI weather model", "statistical postprocessing", "western North Pacific"]
+  "keywords": [
+    "tropical cyclone",
+    "track forecast",
+    "AI weather model",
+    "statistical postprocessing",
+    "western North Pacific"
+  ]
 }
